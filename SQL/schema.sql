@@ -37,9 +37,9 @@ CREATE TABLE `hosts` (
     `name` varchar(100) NOT NULL,
     `email` varchar(150) NOT NULL,
     `password_hash` varchar(255) NOT NULL,
+    `role` enum('host', 'admin') NOT NULL DEFAULT 'host',
     `created_at` timestamp NOT NULL DEFAULT current_timestamp()
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = 'email - used for login, password_hash - never store plain passwords';
-
 -- --------------------------------------------------------
 
 --
@@ -109,8 +109,7 @@ ADD KEY `fk_host` (`host_id`);
 --
 -- AUTO_INCREMENT for table `hosts`
 --
-ALTER TABLE `hosts`
-MODIFY `host_id` int(11) NOT NULL AUTO_INCREMENT;
+ALTER TABLE `hosts` MODIFY `host_id` int(11) NOT NULL AUTO_INCREMENT;
 
 --
 -- AUTO_INCREMENT for table `visitors`

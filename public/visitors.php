@@ -359,7 +359,7 @@ $visitors = $stmt->fetchAll();
 
         <!-- READ & SEARCH: Visitor Directory Table -->
         <section class="card">
-            <h2>📋 Registered Visitors (
+            <h2>📋 Requested Visitors (
                 <?= count($visitors) ?>)
             </h2>
 
