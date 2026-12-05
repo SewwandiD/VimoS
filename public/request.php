@@ -3,6 +3,17 @@
 
 require_once __DIR__ . '/../config/db.php';
 
+// Predefined visit reasons (server-side whitelist keeps reports and host reviews standardized)
+$predefined_reasons = [
+    'Business Meeting',
+    'Job Interview',
+    'Project Discussion',
+    'Delivery / Courier',
+    'Maintenance / Technical Support',
+    'Official Consultation',
+    'Other',
+];
+
 // Variables to store feedback messages for the visitor
 $success_message = '';
 $error_message = '';
@@ -14,15 +25,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $nic = trim($_POST['nic'] ?? '');
     $phone = trim($_POST['phone'] ?? '');
     $email = trim($_POST['email'] ?? '');
-    $host_id = trim($_POST['host_id'] ?? '');
-    $purpose = trim($_POST['purpose'] ?? '');
+    $host_id = (int) ($_POST['host_id'] ?? 0);
+    $purpose_type = trim($_POST['purpose_type'] ?? '');
+    $other_purpose = trim($_POST['other_purpose'] ?? '');
     $expected_date = trim($_POST['expected_date'] ?? '');
     $expected_time = trim($_POST['expected_time'] ?? '');
 
-    // Basic server-side validation (never trust client-side validation alone)
+    // Build the final $purpose string from the predefined dropdown (or "Other: ...")
+    if ($purpose_type === 'Other') {
+        $purpose = $other_purpose !== '' ? 'Other: ' . $other_purpose : '';
+    } else {
+        $purpose = $purpose_type;
+    }
 
-    if (empty($name) || empty($nic) || empty($email) || empty($host_id) || empty($purpose) || empty($expected_date) || empty($expected_time)) {
+    // Basic server-side validation (never trust client-side validation alone)
+    if (empty($name) || empty($nic) || empty($email) || $host_id <= 0 || empty($purpose_type) || empty($expected_date) || empty($expected_time)) {
         $error_message = 'Please fill in all required fields.';
+    } elseif (!in_array($purpose_type, $predefined_reasons, true)) {
+        // Reject tampered values not in our predefined list
+        $error_message = 'Please select a valid purpose of visit.';
+    } elseif ($purpose_type === 'Other' && empty($other_purpose)) {
+        $error_message = 'Please specify your purpose when selecting "Other".';
     } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $error_message = 'Please enter a valid email address.';
     } elseif (!preg_match('/^([0-9]{9}[vVxX]|[0-9]{12})$/', $nic)) {
@@ -32,63 +55,72 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // Enforces: Starts with 0 followed by exactly 9 digits (10 digits total)
         $error_message = 'Phone number must be exactly 10 digits starting with 0 (e.g., 0771234567).';
     } else {
-
         // Combine date and time into standard SQL DATETIME format (YYYY-MM-DD HH:MM:SS)
         $expected_visit_at = $expected_date . ' ' . $expected_time . ':00';
 
         try {
-            // Start a transaction: both visitor and request must succeed together
-            $pdo->beginTransaction();
+            // Verify the selected host exists AND is a regular 'host' (not 'admin')
+            $checkHostStmt = $pdo->prepare("SELECT host_id FROM hosts WHERE host_id = ? AND role = 'host'");
+            $checkHostStmt->execute([$host_id]);
 
-            // STEP A: Check if this visitor already exists by NIC (Option 1)
-            $checkVisitorStmt = $pdo->prepare("SELECT visitor_id FROM visitors WHERE nic = ?");
-            $checkVisitorStmt->execute([$nic]);
-            $existingVisitor = $checkVisitorStmt->fetch();
-
-            if ($existingVisitor) {
-                // Reuse existing visitor ID
-                $visitor_id = $existingVisitor['visitor_id'];
-
-                // Update contact details in case phone, email or name changed
-                $updateVisitorStmt = $pdo->prepare(
-                    "UPDATE visitors SET name = ?, phone = ?, email = ? WHERE visitor_id = ?"
-                );
-                // Convert empty phone string to NULL for database cleanliness
-                $updateVisitorStmt->execute([$name, $phone !== '' ? $phone : null, $email, $visitor_id]);
+            if (!$checkHostStmt->fetch()) {
+                $error_message = 'Please select a valid host to visit.';
             } else {
-                // New visitor: insert fresh row
-                $insertVisitorStmt = $pdo->prepare(
-                    "INSERT INTO visitors (name, nic, phone, email) VALUES (?, ?, ?, ?)"
+                // Start a transaction: both visitor and request must succeed together
+                $pdo->beginTransaction();
+
+                // STEP A: Check if this visitor already exists by NIC (Option 1)
+                $checkVisitorStmt = $pdo->prepare("SELECT visitor_id FROM visitors WHERE nic = ?");
+                $checkVisitorStmt->execute([$nic]);
+                $existingVisitor = $checkVisitorStmt->fetch();
+
+                if ($existingVisitor) {
+                    // Reuse existing visitor ID
+                    $visitor_id = $existingVisitor['visitor_id'];
+
+                    // Update contact details in case phone, email or name changed
+                    $updateVisitorStmt = $pdo->prepare(
+                        "UPDATE visitors SET name = ?, phone = ?, email = ? WHERE visitor_id = ?"
+                    );
+                    // Convert empty phone string to NULL for database cleanliness
+                    $updateVisitorStmt->execute([$name, $phone !== '' ? $phone : null, $email, $visitor_id]);
+                } else {
+                    // New visitor: insert fresh row
+                    $insertVisitorStmt = $pdo->prepare(
+                        "INSERT INTO visitors (name, nic, phone, email) VALUES (?, ?, ?, ?)"
+                    );
+                    $insertVisitorStmt->execute([$name, $nic, $phone !== '' ? $phone : null, $email]);
+                    // Retrieve the auto-increment ID generated by MySQL
+                    $visitor_id = $pdo->lastInsertId();
+                }
+
+                // STEP B: Insert the visit request linked to the visitor
+                $insertRequestStmt = $pdo->prepare(
+                    "INSERT INTO visit_requests (visitor_id, host_id, purpose, expected_visit_at, status)
+                     VALUES (?, ?, ?, ?, 'pending')"
                 );
-                $insertVisitorStmt->execute([$name, $nic, $phone !== '' ? $phone : null, $email]);
-                // Retrieve the auto-increment ID generated by MySQL
-                $visitor_id = $pdo->lastInsertId();
+                $insertRequestStmt->execute([$visitor_id, $host_id, $purpose, $expected_visit_at]);
+
+                // If we reached here without errors, permanently commit the transaction
+                $pdo->commit();
+
+                $success_message = 'Your visit request has been submitted successfully! The host will review it shortly.';
+                // Clear $_POST so the form resets cleanly after a successful submission
+                $_POST = [];
             }
-
-            // STEP B: Insert the visit request linked to the visitor
-            $insertRequestStmt = $pdo->prepare(
-                "INSERT INTO visit_requests (visitor_id, host_id, purpose, expected_visit_at, status) 
-                 VALUES (?, ?, ?, ?, 'pending')"
-            );
-            $insertRequestStmt->execute([$visitor_id, $host_id, $purpose, $expected_visit_at]);
-
-            // If we reached here without errors, permanently commit the transaction
-            $pdo->commit();
-
-            $success_message = 'Your visit request has been submitted successfully! The host will review it shortly.';
         } catch (Exception $e) {
             // If any query failed, undo all changes made during this transaction
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
-            $error_message = 'An error occurred while submitting your request: ' . $e->getMessage();
+            $error_message = 'An error occurred while submitting your request. Please try again.';
         }
     }
 }
 
-// 2. Fetch hosts to populate the dropdown
+// 2. Fetch ONLY regular hosts (exclude 'admin' accounts) to populate the dropdown
 try {
-    $stmt = $pdo->query("SELECT host_id, name FROM hosts ORDER BY name ASC");
+    $stmt = $pdo->query("SELECT host_id, name FROM hosts WHERE role = 'host' ORDER BY name ASC");
     $hosts = $stmt->fetchAll();
 } catch (PDOException $e) {
     exit('Could not load host directory: ' . $e->getMessage());
@@ -156,14 +188,14 @@ try {
         }
 
         input,
-        select,
-        textarea {
+        select {
             width: 100%;
             padding: 8px 10px;
             border: 1px solid #ccc;
             border-radius: 4px;
             box-sizing: border-box;
             font-size: 0.95rem;
+            background: #fff;
         }
 
         .row {
@@ -214,7 +246,8 @@ try {
         <form action="request.php" method="POST">
             <div class="form-group">
                 <label for="name">Full Name *</label>
-                <input type="text" id="name" name="name" required placeholder="e.g. Jane Doe">
+                <input type="text" id="name" name="name" required placeholder="e.g. Jane Doe"
+                    value="<?= htmlspecialchars($_POST['name'] ?? '') ?>">
             </div>
 
             <div class="form-group">
@@ -234,10 +267,10 @@ try {
                         value="<?= htmlspecialchars($_POST['phone'] ?? '') ?>">
                 </div>
 
-
                 <div class="form-group">
                     <label for="email">Email Address *</label>
-                    <input type="email" id="email" name="email" required placeholder="jane@example.com">
+                    <input type="email" id="email" name="email" required placeholder="jane@example.com"
+                        value="<?= htmlspecialchars($_POST['email'] ?? '') ?>">
                 </div>
             </div>
 
@@ -246,38 +279,77 @@ try {
                 <select id="host_id" name="host_id" required>
                     <option value="">-- Select Host --</option>
                     <?php foreach ($hosts as $host): ?>
-                        <option value="<?= htmlspecialchars($host['host_id']) ?>">
+                        <option value="<?= (int) $host['host_id'] ?>" <?= ((string) ($_POST['host_id'] ?? '') === (string) $host['host_id']) ? 'selected' : '' ?>>
                             <?= htmlspecialchars($host['name']) ?>
                         </option>
                     <?php endforeach; ?>
                 </select>
             </div>
 
+            <!-- Predefined Visit Reasons dropdown -->
             <div class="form-group">
-                <label for="purpose">Purpose of Visit *</label>
-                <textarea id="purpose" name="purpose" rows="3" required
-                    placeholder="e.g. Project discussion / Interview"></textarea>
+                <label for="purpose_type">Purpose of Visit *</label>
+                <select id="purpose_type" name="purpose_type" required onchange="toggleOtherPurpose()">
+                    <option value="">-- Select Purpose --</option>
+                    <?php foreach ($predefined_reasons as $reason): ?>
+                        <option value="<?= htmlspecialchars($reason) ?>" <?= (($_POST['purpose_type'] ?? '') === $reason) ? 'selected' : '' ?>>
+                            <?= htmlspecialchars($reason) ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+
+            <!-- Hidden box that appears ONLY when the visitor selects "Other" -->
+            <div class="form-group" id="other_purpose_group" style="display: none;">
+                <label for="other_purpose">Please Specify Purpose *</label>
+                <input type="text" id="other_purpose" name="other_purpose" maxlength="200"
+                    placeholder="e.g. Guest lecture / Audit review"
+                    value="<?= htmlspecialchars($_POST['other_purpose'] ?? '') ?>">
             </div>
 
             <div class="row">
                 <div class="form-group">
                     <label for="expected_date">Expected Date *</label>
-                    <input type="date" id="expected_date" name="expected_date" required>
+                    <input type="date" id="expected_date" name="expected_date" required
+                        value="<?= htmlspecialchars($_POST['expected_date'] ?? '') ?>">
                 </div>
 
                 <div class="form-group">
                     <label for="expected_time">Expected Time *</label>
-                    <input type="time" id="expected_time" name="expected_time" required>
+                    <input type="time" id="expected_time" name="expected_time" required
+                        value="<?= htmlspecialchars($_POST['expected_time'] ?? '') ?>">
                 </div>
             </div>
 
             <button type="submit">Submit Visit Request</button>
         </form>
+
         <p style="margin-top: 18px; font-size: 0.88rem; color: #555; text-align: center;">
-            Are you a staff host? <a href="login.php"
-                style="color: #0066cc; text-decoration: none; font-weight: 600;">Host login</a>
+            Are you a staff member? <a href="login.php"
+                style="color: #0066cc; text-decoration: none; font-weight: 600;">Host &amp; Admin login</a>
         </p>
     </div>
+
+    <script>
+        // Show the custom text input only when "Other" is chosen in the dropdown
+        function toggleOtherPurpose() {
+            const select = document.getElementById('purpose_type');
+            const otherGroup = document.getElementById('other_purpose_group');
+            const otherInput = document.getElementById('other_purpose');
+
+            if (select.value === 'Other') {
+                otherGroup.style.display = 'block';
+                otherInput.required = true;
+            } else {
+                otherGroup.style.display = 'none';
+                otherInput.required = false;
+                otherInput.value = '';
+            }
+        }
+
+        // Run once on page load in case "Other" was already selected before a validation error
+        toggleOtherPurpose();
+    </script>
 
 </body>
 

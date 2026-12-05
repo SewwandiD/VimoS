@@ -5,19 +5,13 @@
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../includes/auth.php';
 
-// If the host is already logged in, skip the login page entirely
+// If the user is already logged in, skip the login page entirely
 if (is_host_logged_in()) {
     header('Location: dashboard.php');
     exit;
 }
 
 $error_message = '';
-$success_message = '';
-
-// Check if the user was just redirected here from signup.php
-if (isset($_GET['registered']) && $_GET['registered'] === '1') {
-    $success_message = 'Account created successfully! Please sign in below.';
-}
 
 // Only process when form is submitted via POST
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -29,8 +23,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error_message = 'Please enter both email and password.';
     } else {
         try {
-            // Look up host by email only — never include password in SQL query
-            $stmt = $pdo->prepare("SELECT host_id, name, password_hash FROM hosts WHERE email = ?");
+            // Look up user by email only — include 'role' so we know if they are 'host' or 'admin'
+            $stmt = $pdo->prepare("SELECT host_id, name, password_hash, role FROM hosts WHERE email = ?");
             $stmt->execute([$email]);
             $host = $stmt->fetch(); // Returns one row as associative array, or false if not found
 
@@ -40,11 +34,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 // Prevent session fixation: generate a brand-new session ID on login
                 session_regenerate_id(true);
 
-                // Store the authenticated host's identity in the server-side session
+                // Store the authenticated user's identity AND role in the server-side session
                 $_SESSION['host_id'] = $host['host_id'];
                 $_SESSION['host_name'] = $host['name'];
+                $_SESSION['host_role'] = $host['role'];
 
-                // Send the now-authenticated host to the dashboard
+                // Send the now-authenticated user to the dashboard
                 header('Location: dashboard.php');
                 exit;
 
@@ -66,7 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Host Login - VimoS</title>
+    <title>Staff Login - VimoS</title>
     <style>
         body {
             font-family: sans-serif;
@@ -94,16 +89,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             background: #f8d7da;
             color: #721c24;
             border: 1px solid #f5c6cb;
-            padding: 10px 14px;
-            border-radius: 4px;
-            margin-bottom: 16px;
-            font-size: 0.9rem;
-        }
-
-        .alert-success {
-            background: #d4edda;
-            color: #155724;
-            border: 1px solid #c3e6cb;
             padding: 10px 14px;
             border-radius: 4px;
             margin-bottom: 16px;
@@ -165,25 +150,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         button:hover {
             background: #0052a3;
         }
-
-        .note {
-            margin-top: 16px;
-            font-size: 0.82rem;
-            color: #888;
-            text-align: center;
-        }
     </style>
 </head>
 
 <body>
 
     <div class="login-card">
-        <h1>🔐 Host Portal Login</h1>
-        <?php if ($success_message): ?>
-            <div class="alert-success">
-                <?= htmlspecialchars($success_message) ?>
-            </div>
-        <?php endif; ?>
+        <h1>🔐 Host &amp; Admin Login</h1>
+
         <?php if ($error_message): ?>
             <div class="alert-error">
                 <?= htmlspecialchars($error_message) ?>
@@ -193,7 +167,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <form action="login.php" method="POST">
 
             <div class="form-group">
-                <label for="email">Host Email Address</label>
+                <label for="email">Staff Email Address</label>
                 <!-- Re-fill email after a failed attempt so user doesn't retype it -->
                 <input type="email" id="email" name="email" required placeholder="sarah@vimos.local"
                     value="<?= htmlspecialchars($_POST['email'] ?? '') ?>">
@@ -209,7 +183,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         </form>
 
         <div class="nav-links">
-            New host? <a href="signup.php">Sign up</a><br>
+            Need a host account? Contact your System Administrator.<br>
             Are you a visitor? <a href="request.php">Request a visit</a>
         </div>
     </div>

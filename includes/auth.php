@@ -40,3 +40,29 @@ function require_host_login(): void
 {
     require_login();
 }
+/**
+ * Checks if the currently logged-in user has the 'admin' role.
+ * Returns true only if logged in AND $_SESSION['host_role'] is 'admin'.
+ */
+function is_admin(): bool
+{
+    return is_host_logged_in()
+        && isset($_SESSION['host_role'])
+        && $_SESSION['host_role'] === 'admin';
+}
+
+/**
+ * Enforces that only an authenticated Admin can access the page.
+ * Unauthenticated visitors go to login.php; regular hosts go to dashboard.php.
+ */
+function require_admin(): void
+{
+    // First make sure they are logged in (and set no-cache headers)
+    require_login();
+
+    // If they are logged in as a regular 'host' (not 'admin'), send them to dashboard.php
+    if (!is_admin()) {
+        header('Location: dashboard.php');
+        exit;
+    }
+}

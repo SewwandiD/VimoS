@@ -49,7 +49,10 @@ $current_page = basename($_SERVER['PHP_SELF']);
 </style>
 
 <header class="vimos-topbar">
-    <a href="dashboard.php" class="brand">🏢 VimoS Host Portal</a>
+    <!-- Show Admin Portal title for admins, Host Portal title for regular hosts -->
+    <a href="dashboard.php" class="brand">
+        🏢 <?= is_admin() ? 'VimoS Admin Portal' : 'VimoS Host Portal' ?>
+    </a>
     <nav>
         <a href="dashboard.php" class="<?= $current_page === 'dashboard.php' ? 'active' : '' ?>">Dashboard</a>
         <a href="visit_requests.php" class="<?= $current_page === 'visit_requests.php' ? 'active' : '' ?>">Visit
@@ -57,6 +60,12 @@ $current_page = basename($_SERVER['PHP_SELF']);
         <a href="visitors.php"
             class="<?= in_array($current_page, ['visitors.php', 'visitor_edit.php'], true) ? 'active' : '' ?>">Visitor
             directory</a>
+
+        <!-- Only render the Manage hosts menu link when an Admin is logged in -->
+        <?php if (is_admin()): ?>
+            <a href="signup.php" class="<?= $current_page === 'signup.php' ? 'active' : '' ?>">Manage hosts</a>
+        <?php endif; ?>
+
         <a href="logout.php">Logout</a>
     </nav>
 </header>
