@@ -12,6 +12,13 @@ if (is_host_logged_in()) {
 }
 
 $error_message = '';
+$error_message = '';
+$success_message = '';
+
+// Show green confirmation banner after a successful password reset (Post-Redirect-Get)
+if (isset($_GET['reset']) && $_GET['reset'] === '1') {
+    $success_message = 'Password updated successfully! Please sign in with your new password.';
+}
 
 // Only process when form is submitted via POST
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -150,6 +157,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         button:hover {
             background: #0052a3;
         }
+
+        .alert-success {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+            padding: 10px 14px;
+            border-radius: 4px;
+            margin-bottom: 16px;
+            font-size: 0.9rem;
+        }
     </style>
 </head>
 
@@ -157,7 +174,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     <div class="login-card">
         <h1>🔐 Host &amp; Admin Login</h1>
-
+        <?php if ($success_message): ?>
+            <div class="alert-success">
+                <?= htmlspecialchars($success_message) ?>
+            </div>
+        <?php endif; ?>
         <?php if ($error_message): ?>
             <div class="alert-error">
                 <?= htmlspecialchars($error_message) ?>
@@ -183,6 +204,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         </form>
 
         <div class="nav-links">
+            <a href="forgot_password.php">Forgot password?</a><br>
             Need a host account? Contact your System Administrator.<br>
             Are you a visitor? <a href="request.php">Request a visit</a>
         </div>

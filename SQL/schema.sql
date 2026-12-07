@@ -31,13 +31,14 @@ SET time_zone = "+00:00";
 --
 -- Table structure for table `hosts`
 --
-
 CREATE TABLE `hosts` (
     `host_id` int(11) NOT NULL,
     `name` varchar(100) NOT NULL,
     `email` varchar(150) NOT NULL,
     `password_hash` varchar(255) NOT NULL,
     `role` enum('host', 'admin') NOT NULL DEFAULT 'host',
+    `reset_token` varchar(64) DEFAULT NULL,
+    `reset_expires_at` datetime DEFAULT NULL,
     `created_at` timestamp NOT NULL DEFAULT current_timestamp()
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = 'email - used for login, password_hash - never store plain passwords';
 -- --------------------------------------------------------
