@@ -1,0 +1,167 @@
+/* public/css/style.css */
+/* Shared full-screen scaling and responsive mobile styles across all VimoS pages */
+
+html {
+    font-size: 16px;
+}
+
+body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    line-height: 1.5;
+    color: #2c3e50;
+}
+
+/* Top navigation bar scales nicely on wide presentation screens */
+.vimos-topbar {
+    padding: 16px 32px !important;
+}
+
+.vimos-topbar .brand {
+    font-size: 1.35rem !important;
+}
+
+.vimos-topbar nav a {
+    font-size: 0.96rem !important;
+    padding: 8px 14px !important;
+}
+
+/* Expand dashboard, requests, visitors, availability, admin & reports to fit wide displays */
+.container {
+    width: 94%;
+    max-width: 1380px !important;
+    margin: 28px auto !important;
+    padding: 0 !important;
+}
+
+.card {
+    padding: 28px !important;
+    margin-bottom: 26px !important;
+}
+
+.card h2 {
+    font-size: 1.3rem !important;
+    margin-bottom: 16px;
+}
+
+.welcome {
+    font-size: 1.2rem !important;
+}
+
+/* Larger, clearer summary cards on dashboard & reports */
+.stat {
+    padding: 22px !important;
+}
+
+.stat .num {
+    font-size: 2.2rem !important;
+}
+
+.stat .label {
+    font-size: 0.95rem !important;
+    font-weight: 600;
+}
+
+/* Larger centered cards for public forms & auth screens */
+.login-card,
+body>.card {
+    max-width: 480px !important;
+    margin: 70px auto !important;
+    padding: 34px !important;
+}
+
+.form-card {
+    max-width: 720px !important;
+    margin: 34px auto !important;
+    padding: 34px !important;
+}
+
+.pass-card {
+    max-width: 580px !important;
+    margin: 36px auto !important;
+    padding: 32px !important;
+}
+
+.edit-card {
+    max-width: 600px !important;
+    margin: 44px auto !important;
+    padding: 34px !important;
+}
+
+h1 {
+    font-size: 1.7rem !important;
+}
+
+/* Comfortable form controls & buttons */
+label {
+    font-size: 0.95rem !important;
+}
+
+input,
+select {
+    padding: 11px 13px !important;
+    font-size: 1rem !important;
+}
+
+button,
+.btn {
+    padding: 11px 16px !important;
+    font-size: 0.98rem !important;
+}
+
+/* Spacious, readable tables */
+table {
+    font-size: 0.95rem !important;
+}
+
+th,
+td {
+    padding: 12px 14px !important;
+}
+
+.btn-approve,
+.btn-reject,
+.btn-delete,
+.btn-edit {
+    padding: 7px 12px !important;
+    font-size: 0.88rem !important;
+    margin-bottom: 3px;
+}
+
+/* Mobile responsiveness (e.g., iPhone 16 Pro Max visitor booking & QR gate scan) */
+@media (max-width: 768px) {
+    .vimos-topbar {
+        padding: 14px 16px !important;
+    }
+
+    .form-card,
+    .login-card,
+    .pass-card,
+    .edit-card,
+    body>.card,
+    .card {
+        padding: 20px !important;
+        margin: 16px auto !important;
+    }
+
+    /* Stack side-by-side form columns vertically on phones */
+    .row {
+        flex-direction: column !important;
+        gap: 0 !important;
+    }
+
+    /* Allow wide data tables to scroll horizontally instead of breaking layout */
+    table {
+        display: block;
+        overflow-x: auto;
+        white-space: nowrap;
+    }
+}
+
+/* Keep printed / PDF reports crisp */
+@media print {
+    .container {
+        width: 100% !important;
+        max-width: 100% !important;
+        margin: 0 !important;
+    }
+}

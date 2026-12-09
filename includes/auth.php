@@ -1,8 +1,15 @@
 <?php
 // includes/auth.php
 
+// Auto-logout timeout: 8 hours = 28,800 seconds
+define('SESSION_TIMEOUT_SECONDS', 8 * 60 * 60);
+
 // Start a PHP session if one has not already been started
 if (session_status() === PHP_SESSION_NONE) {
+    // Allow XAMPP to keep an active session alive up to 8 hours (instead of 24-min default)
+    ini_set('session.gc_maxlifetime', (string) SESSION_TIMEOUT_SECONDS);
+    // Lifetime 0 = cookie disappears automatically when the user closes their browser
+    session_set_cookie_params(0);
     session_start();
 }
 
@@ -17,20 +24,30 @@ function is_host_logged_in(): bool
 
 /**
  * Enforces that only an authenticated host can access the page.
- * Every host page calls this at the very top.
+ * Also enforces the 8-hour automatic logout timeout.
  */
 function require_login(): void
 {
     // Prevent the browser from caching protected pages (stops Back-button viewing after logout)
     header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
     header('Pragma: no-cache');
+    header('Expires: 0');
 
     if (!is_host_logged_in()) {
-        // Redirect the unauthorized browser to the host login page
         header('Location: login.php');
-        // Stop executing the rest of the protected page immediately
         exit;
     }
+
+    // Auto-logout if more than 8 hours have passed since the user's last activity
+    if (isset($_SESSION['last_activity']) && (time() - (int) $_SESSION['last_activity']) > SESSION_TIMEOUT_SECONDS) {
+        $_SESSION = [];
+        session_destroy();
+        header('Location: login.php?timeout=1');
+        exit;
+    }
+
+    // Refresh last activity timestamp on every active page load
+    $_SESSION['last_activity'] = time();
 }
 
 /**
@@ -40,6 +57,7 @@ function require_host_login(): void
 {
     require_login();
 }
+
 /**
  * Checks if the currently logged-in user has the 'admin' role.
  * Returns true only if logged in AND $_SESSION['host_role'] is 'admin'.
@@ -57,10 +75,8 @@ function is_admin(): bool
  */
 function require_admin(): void
 {
-    // First make sure they are logged in (and set no-cache headers)
     require_login();
 
-    // If they are logged in as a regular 'host' (not 'admin'), send them to dashboard.php
     if (!is_admin()) {
         header('Location: dashboard.php');
         exit;

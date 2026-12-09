@@ -6,18 +6,42 @@ require_once __DIR__ . '/../includes/auth.php';
 // Only logged-in hosts may see this page
 require_login();
 
-$host_id = $_SESSION['host_id'];
+$host_id = (int) $_SESSION['host_id'];
 
-// Fetch ONLY this host's pending requests, joined with visitor details
+// Read which summary card was clicked (?view=pending|approved|checked_in|checked_out)
+$allowed_views = [
+    'pending' => 'Pending Visit Requests',
+    'approved' => 'Approved Visit Requests',
+    'checked_in' => 'Currently Checked-In Requests',
+    'checked_out' => 'Checked-Out Visit History',
+];
+$view_status = $_GET['view'] ?? 'pending';
+if (!array_key_exists($view_status, $allowed_views)) {
+    $view_status = 'pending';
+}
+
+// Fetch ONLY this host's requests matching the clicked summary card
 $stmt = $pdo->prepare("
-    SELECT vr.request_id, v.name, v.nic, v.email, vr.purpose, vr.expected_visit_at
+    SELECT vr.request_id, v.name, v.nic, v.email, vr.purpose,
+           vr.expected_visit_at, vr.checked_in_at, vr.checked_out_at, vr.status
     FROM visit_requests vr
     JOIN visitors v ON v.visitor_id = vr.visitor_id
-    WHERE vr.host_id = ? AND vr.status = 'pending'
-    ORDER BY vr.expected_visit_at ASC
+    WHERE vr.host_id = ? AND vr.status = ?
+    ORDER BY vr.expected_visit_at DESC
 ");
-$stmt->execute([$host_id]);
-$pending = $stmt->fetchAll();
+$stmt->execute([$host_id, $view_status]);
+$panel_requests = $stmt->fetchAll();
+
+// Fetch ONLY visitors who are physically on premises right now for this host
+$checkedInStmt = $pdo->prepare("
+    SELECT vr.request_id, v.name, v.nic, v.phone, vr.purpose, vr.checked_in_at
+    FROM visit_requests vr
+    JOIN visitors v ON v.visitor_id = vr.visitor_id
+    WHERE vr.host_id = ? AND vr.status = 'checked_in'
+    ORDER BY vr.checked_in_at DESC
+");
+$checkedInStmt->execute([$host_id]);
+$checked_in_visitors = $checkedInStmt->fetchAll();
 
 // Count this host's requests per status for the summary cards
 $stmt = $pdo->prepare("SELECT status, COUNT(*) AS total FROM visit_requests WHERE host_id = ? GROUP BY status");
@@ -39,36 +63,8 @@ $counts = array_column($stmt->fetchAll(), 'total', 'status'); // e.g. ['pending'
             color: #333;
         }
 
-        /* Top bar */
-        .topbar {
-            background: #0066cc;
-            color: #fff;
-            padding: 14px 24px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-
-        .topbar h1 {
-            margin: 0;
-            font-size: 1.2rem;
-        }
-
-        .topbar a {
-            color: #fff;
-            text-decoration: none;
-            font-size: 0.9rem;
-            border: 1px solid rgba(255, 255, 255, 0.6);
-            padding: 6px 12px;
-            border-radius: 4px;
-        }
-
-        .topbar a:hover {
-            background: #0052a3;
-        }
-
         .container {
-            max-width: 1000px;
+            max-width: 1100px;
             margin: 24px auto;
             padding: 0 20px;
         }
@@ -78,7 +74,7 @@ $counts = array_column($stmt->fetchAll(), 'total', 'status'); // e.g. ['pending'
             margin-bottom: 20px;
         }
 
-        /* Summary cards */
+        /* Clickable summary cards */
         .stats {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
@@ -87,11 +83,27 @@ $counts = array_column($stmt->fetchAll(), 'total', 'status'); // e.g. ['pending'
         }
 
         .stat {
+            display: block;
+            text-decoration: none;
             background: #fff;
             padding: 18px;
             border-radius: 8px;
             box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
             border-left: 4px solid #0066cc;
+            transition: transform 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+            cursor: pointer;
+        }
+
+        .stat:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0, 102, 204, 0.2);
+        }
+
+        /* Highlight the currently selected summary card */
+        .stat.active {
+            background: #eef6ff;
+            border: 2px solid #0066cc;
+            border-left: 6px solid #0066cc;
         }
 
         .stat .num {
@@ -102,7 +114,7 @@ $counts = array_column($stmt->fetchAll(), 'total', 'status'); // e.g. ['pending'
 
         .stat .label {
             font-size: 0.85rem;
-            color: #888;
+            color: #666;
         }
 
         /* Main card */
@@ -173,7 +185,14 @@ $counts = array_column($stmt->fetchAll(), 'total', 'status'); // e.g. ['pending'
             cursor: pointer;
             font-size: 0.85rem;
         }
+
+        .locked {
+            color: #888;
+            font-size: 0.82rem;
+            font-style: italic;
+        }
     </style>
+    <link rel="stylesheet" href="css/style.css">
 </head>
 
 <body>
@@ -181,32 +200,56 @@ $counts = array_column($stmt->fetchAll(), 'total', 'status'); // e.g. ['pending'
     <?php require_once __DIR__ . '/../includes/nav.php'; ?>
 
     <main class="container">
-        <p class="welcome">Welcome, <strong><?= htmlspecialchars($_SESSION['host_name']) ?></strong></p>
+        <p class="welcome">Welcome, <strong>
+                <?= htmlspecialchars($_SESSION['host_name']) ?>
+            </strong></p>
 
+        <?php if (($_GET['error'] ?? '') === 'expired'): ?>
+            <div
+                style="background:#f8d7da; color:#721c24; border:1px solid #f5c6cb; padding:10px 14px; border-radius:4px; margin-bottom:16px; font-size:0.92rem;">
+                Cannot approve a visit request whose expected date/time has already passed. You may reject or delete it.
+            </div>
+        <?php endif; ?>
+
+        <!-- Clickable summary cards: clicking any card loads its records in the panel below -->
         <section class="stats">
-            <div class="stat">
-                <div class="num"><?= $counts['pending'] ?? 0 ?></div>
+            <a href="dashboard.php?view=pending" class="stat <?= $view_status === 'pending' ? 'active' : '' ?>">
+                <div class="num">
+                    <?= (int) ($counts['pending'] ?? 0) ?>
+                </div>
                 <div class="label">Pending</div>
-            </div>
-            <div class="stat">
-                <div class="num"><?= $counts['approved'] ?? 0 ?></div>
+            </a>
+            <a href="dashboard.php?view=approved" class="stat <?= $view_status === 'approved' ? 'active' : '' ?>">
+                <div class="num">
+                    <?= (int) ($counts['approved'] ?? 0) ?>
+                </div>
                 <div class="label">Approved</div>
-            </div>
-            <div class="stat">
-                <div class="num"><?= $counts['checked_in'] ?? 0 ?></div>
+            </a>
+            <a href="dashboard.php?view=checked_in" class="stat <?= $view_status === 'checked_in' ? 'active' : '' ?>">
+                <div class="num">
+                    <?= (int) ($counts['checked_in'] ?? 0) ?>
+                </div>
                 <div class="label">Checked In</div>
-            </div>
-            <div class="stat">
-                <div class="num"><?= $counts['checked_out'] ?? 0 ?></div>
+            </a>
+            <a href="dashboard.php?view=checked_out" class="stat <?= $view_status === 'checked_out' ? 'active' : '' ?>">
+                <div class="num">
+                    <?= (int) ($counts['checked_out'] ?? 0) ?>
+                </div>
                 <div class="label">Checked Out</div>
-            </div>
+            </a>
         </section>
 
+        <!-- Dynamic bottom panel displaying records for the selected card -->
         <section class="card">
-            <h2>Pending Visit Requests (<?= count($pending) ?>)</h2>
+            <h2>
+                <?= htmlspecialchars($allowed_views[$view_status]) ?> (
+                <?= count($panel_requests) ?>)
+            </h2>
 
-            <?php if (empty($pending)): ?>
-                <p class="empty">No pending requests.</p>
+            <?php if (empty($panel_requests)): ?>
+                <p class="empty">No
+                    <?= htmlspecialchars(str_replace('_', ' ', $view_status)) ?> records found.
+                </p>
             <?php else: ?>
                 <table>
                     <tr>
@@ -214,26 +257,93 @@ $counts = array_column($stmt->fetchAll(), 'total', 'status'); // e.g. ['pending'
                         <th>NIC</th>
                         <th>Purpose</th>
                         <th>Expected</th>
+                        <?php if ($view_status === 'checked_in' || $view_status === 'checked_out'): ?>
+                            <th>Checked In</th>
+                        <?php endif; ?>
+                        <?php if ($view_status === 'checked_out'): ?>
+                            <th>Checked Out</th>
+                        <?php endif; ?>
                         <th>Action</th>
                     </tr>
-                    <?php foreach ($pending as $r): ?>
+                    <?php foreach ($panel_requests as $r): ?>
                         <tr>
-                            <td><?= htmlspecialchars($r['name']) ?></td>
-                            <td><?= htmlspecialchars($r['nic']) ?></td>
-                            <td><?= htmlspecialchars($r['purpose']) ?></td>
-                            <td><?= htmlspecialchars($r['expected_visit_at']) ?></td>
                             <td>
-                                <form action="update_status.php" method="POST" style="display:inline">
-                                    <input type="hidden" name="request_id" value="<?= (int) $r['request_id'] ?>">
-                                    <button name="action" value="approve" class="btn-approve">Approve</button>
-                                    <button name="action" value="reject" class="btn-reject"
-                                        onclick="return confirm('Reject this request?')">Reject</button>
-                                </form>
-                                <form action="delete_request.php" method="POST" style="display:inline">
-                                    <input type="hidden" name="request_id" value="<?= (int) $r['request_id'] ?>">
-                                    <button type="submit" class="btn-delete"
-                                        onclick="return confirm('Permanently delete this request?')">Delete</button>
-                                </form>
+                                <?= htmlspecialchars($r['name']) ?>
+                            </td>
+                            <td>
+                                <?= htmlspecialchars($r['nic']) ?>
+                            </td>
+                            <td>
+                                <?= htmlspecialchars($r['purpose']) ?>
+                            </td>
+                            <td>
+                                <?= htmlspecialchars($r['expected_visit_at']) ?>
+                            </td>
+                            <?php if ($view_status === 'checked_in' || $view_status === 'checked_out'): ?>
+                                <td>
+                                    <?= htmlspecialchars($r['checked_in_at'] ?? '—') ?>
+                                </td>
+                            <?php endif; ?>
+                            <?php if ($view_status === 'checked_out'): ?>
+                                <td>
+                                    <?= htmlspecialchars($r['checked_out_at'] ?? '—') ?>
+                                </td>
+                            <?php endif; ?>
+                            <td>
+                                <?php if ($view_status === 'pending'): ?>
+                                    <form action="update_status.php" method="POST" style="display:inline">
+                                        <input type="hidden" name="request_id" value="<?= (int) $r['request_id'] ?>">
+                                        <button name="action" value="approve" class="btn-approve">Approve</button>
+                                        <button name="action" value="reject" class="btn-reject"
+                                            onclick="return confirm('Reject this request?')">Reject</button>
+                                    </form>
+                                    <form action="delete_request.php" method="POST" style="display:inline">
+                                        <input type="hidden" name="request_id" value="<?= (int) $r['request_id'] ?>">
+                                        <button type="submit" class="btn-delete"
+                                            onclick="return confirm('Permanently delete this request?')">Delete</button>
+                                    </form>
+                                <?php else: ?>
+                                    <span class="locked">Audit trail (locked)</span>
+                                <?php endif; ?>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                </table>
+            <?php endif; ?>
+        </section>
+
+        <section class="card">
+            <h2>🔵 Currently Checked-In Visitors (
+                <?= count($checked_in_visitors) ?>)
+            </h2>
+
+            <?php if (empty($checked_in_visitors)): ?>
+                <p class="empty">No visitors are currently checked in.</p>
+            <?php else: ?>
+                <table>
+                    <tr>
+                        <th>Visitor</th>
+                        <th>NIC</th>
+                        <th>Phone</th>
+                        <th>Purpose</th>
+                        <th>Checked In At</th>
+                    </tr>
+                    <?php foreach ($checked_in_visitors as $ci): ?>
+                        <tr>
+                            <td><strong>
+                                    <?= htmlspecialchars($ci['name']) ?>
+                                </strong></td>
+                            <td>
+                                <?= htmlspecialchars($ci['nic']) ?>
+                            </td>
+                            <td>
+                                <?= htmlspecialchars($ci['phone'] ?? '—') ?>
+                            </td>
+                            <td>
+                                <?= htmlspecialchars($ci['purpose']) ?>
+                            </td>
+                            <td>
+                                <?= htmlspecialchars($ci['checked_in_at']) ?>
                             </td>
                         </tr>
                     <?php endforeach; ?>

@@ -1,5 +1,7 @@
 <?php
-// public/requests.php
+// public/visit_requests.php
+// Displays all visit requests & searchable audit-trail history for the logged-in host
+
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../includes/auth.php';
 
@@ -7,33 +9,44 @@ require_once __DIR__ . '/../includes/auth.php';
 require_login();
 
 $host_id = $_SESSION['host_id'];
-// 2. Read optional search keyword from the URL (?q=...)
-$search = trim($_GET['q'] ?? '');
 
-// 3. Fetch this host's visit requests, optionally filtered by visitor name, NIC, or purpose
-if ($search !== '') {
-    // Attach SQL % wildcards in PHP so we can bind safely to LIKE ?
-    $like = '%' . $search . '%';
-    $stmt = $pdo->prepare("
-        SELECT vr.request_id, v.name, v.nic, v.email, vr.purpose, vr.expected_visit_at, vr.status
-        FROM visit_requests vr
-        JOIN visitors v ON v.visitor_id = vr.visitor_id
-        WHERE vr.host_id = ?
-          AND (v.name LIKE ? OR v.nic LIKE ? OR vr.purpose LIKE ?)
-        ORDER BY vr.requested_at DESC
-    ");
-    $stmt->execute([$host_id, $like, $like, $like]);
-} else {
-    $stmt = $pdo->prepare("
-        SELECT vr.request_id, v.name, v.nic, v.email, vr.purpose, vr.expected_visit_at, vr.status
-        FROM visit_requests vr
-        JOIN visitors v ON v.visitor_id = vr.visitor_id
-        WHERE vr.host_id = ?
-        ORDER BY vr.requested_at DESC
-    ");
-    $stmt->execute([$host_id]);
+// 2. Read optional search keyword (?q=...) and status filter (?status=...) from URL
+$search = trim($_GET['q'] ?? '');
+$status_filter = trim($_GET['status'] ?? '');
+
+// Whitelist allowed statuses so tampered ?status= values in the URL are safely ignored
+$allowed_statuses = ['pending', 'approved', 'rejected', 'checked_in', 'checked_out'];
+if (!in_array($status_filter, $allowed_statuses, true)) {
+    $status_filter = '';
 }
 
+// 3. Build a single parameterized query starting with ownership filter (vr.host_id = ?)
+$sql = "
+    SELECT vr.request_id, v.name, v.nic, v.email, vr.purpose,
+           vr.expected_visit_at, vr.status, vr.checked_in_at, vr.checked_out_at
+    FROM visit_requests vr
+    JOIN visitors v ON v.visitor_id = vr.visitor_id
+    WHERE vr.host_id = ?
+";
+$params = [$host_id];
+
+if ($status_filter !== '') {
+    $sql .= " AND vr.status = ?";
+    $params[] = $status_filter;
+}
+
+if ($search !== '') {
+    $like = '%' . $search . '%';
+    $sql .= " AND (v.name LIKE ? OR v.nic LIKE ? OR vr.purpose LIKE ?)";
+    $params[] = $like;
+    $params[] = $like;
+    $params[] = $like;
+}
+
+$sql .= " ORDER BY vr.requested_at DESC";
+
+$stmt = $pdo->prepare($sql);
+$stmt->execute($params);
 $requests = $stmt->fetchAll();
 ?>
 <!DOCTYPE html>
@@ -42,7 +55,7 @@ $requests = $stmt->fetchAll();
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Visit Requests - VimoS</title>
+    <title>Visit Requests &amp; History - VimoS</title>
     <style>
         body {
             font-family: sans-serif;
@@ -51,36 +64,8 @@ $requests = $stmt->fetchAll();
             color: #333;
         }
 
-        .topbar {
-            background: #0066cc;
-            color: #fff;
-            padding: 14px 24px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-
-        .topbar h1 {
-            margin: 0;
-            font-size: 1.2rem;
-        }
-
-        .topbar nav a {
-            color: #fff;
-            text-decoration: none;
-            font-size: 0.9rem;
-            margin-left: 12px;
-            padding: 6px 12px;
-            border-radius: 4px;
-            border: 1px solid rgba(255, 255, 255, 0.6);
-        }
-
-        .topbar nav a:hover {
-            background: #0052a3;
-        }
-
         .container {
-            max-width: 1000px;
+            max-width: 1100px;
             margin: 24px auto;
             padding: 0 20px;
         }
@@ -100,15 +85,25 @@ $requests = $stmt->fetchAll();
         .search-bar {
             display: flex;
             gap: 8px;
+            flex-wrap: wrap;
             margin-bottom: 18px;
         }
 
         .search-bar input {
             flex: 1;
+            min-width: 220px;
             padding: 8px 10px;
             border: 1px solid #ccc;
             border-radius: 4px;
             font-size: 0.9rem;
+        }
+
+        .search-bar select {
+            padding: 8px 10px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            font-size: 0.9rem;
+            background: #fff;
         }
 
         .search-bar button,
@@ -156,6 +151,7 @@ $requests = $stmt->fetchAll();
             font-size: 0.78rem;
             font-weight: bold;
             text-transform: uppercase;
+            white-space: nowrap;
         }
 
         .badge-pending {
@@ -217,6 +213,7 @@ $requests = $stmt->fetchAll();
             font-style: italic;
         }
     </style>
+    <link rel="stylesheet" href="css/style.css">
 </head>
 
 <body>
@@ -225,14 +222,36 @@ $requests = $stmt->fetchAll();
 
     <main class="container">
         <section class="card">
-            <h2>All Visit Requests for <?= htmlspecialchars($_SESSION['host_name']) ?> (<?= count($requests) ?>)</h2>
+            <h2>Visit Requests &amp; History for
+                <?= htmlspecialchars($_SESSION['host_name']) ?> (
+                <?= count($requests) ?>)
+            </h2>
 
-            <!-- Search form uses GET so the search term appears in ?q=... -->
+            <?php if (($_GET['error'] ?? '') === 'expired'): ?>
+                <div
+                    style="background:#f8d7da; color:#721c24; border:1px solid #f5c6cb; padding:10px 14px; border-radius:4px; margin-bottom:16px; font-size:0.92rem;">
+                    Cannot approve a visit request whose expected date/time has already passed. You may reject or delete it.
+                </div>
+            <?php endif; ?>
+
+            <!-- Search + Status Filter form uses GET so filters stay in the URL -->
             <form action="visit_requests.php" method="GET" class="search-bar">
                 <input type="text" name="q" placeholder="Search by visitor name, NIC, or purpose..."
                     value="<?= htmlspecialchars($search) ?>">
-                <button type="submit" class="btn-search">Search</button>
-                <?php if ($search !== ''): ?>
+
+                <select name="status">
+                    <option value="">All Statuses</option>
+                    <option value="pending" <?= $status_filter === 'pending' ? 'selected' : '' ?>>Pending</option>
+                    <option value="approved" <?= $status_filter === 'approved' ? 'selected' : '' ?>>Approved</option>
+                    <option value="checked_in" <?= $status_filter === 'checked_in' ? 'selected' : '' ?>>Checked In (On
+                        Premises)</option>
+                    <option value="checked_out" <?= $status_filter === 'checked_out' ? 'selected' : '' ?>>Checked Out
+                        (History)</option>
+                    <option value="rejected" <?= $status_filter === 'rejected' ? 'selected' : '' ?>>Rejected</option>
+                </select>
+
+                <button type="submit" class="btn-search">Filter</button>
+                <?php if ($search !== '' || $status_filter !== ''): ?>
                     <a href="visit_requests.php" class="btn-clear">Clear</a>
                 <?php endif; ?>
             </form>
@@ -246,22 +265,37 @@ $requests = $stmt->fetchAll();
                         <th>NIC</th>
                         <th>Purpose</th>
                         <th>Expected</th>
+                        <th>Checked In</th>
+                        <th>Checked Out</th>
                         <th>Status</th>
                         <th>Actions</th>
                     </tr>
                     <?php foreach ($requests as $r): ?>
                         <tr>
-                            <td><?= htmlspecialchars($r['name']) ?></td>
-                            <td><?= htmlspecialchars($r['nic']) ?></td>
-                            <td><?= htmlspecialchars($r['purpose']) ?></td>
-                            <td><?= htmlspecialchars($r['expected_visit_at']) ?></td>
+                            <td>
+                                <?= htmlspecialchars($r['name']) ?>
+                            </td>
+                            <td>
+                                <?= htmlspecialchars($r['nic']) ?>
+                            </td>
+                            <td>
+                                <?= htmlspecialchars($r['purpose']) ?>
+                            </td>
+                            <td>
+                                <?= htmlspecialchars($r['expected_visit_at']) ?>
+                            </td>
+                            <td>
+                                <?= htmlspecialchars($r['checked_in_at'] ?? '—') ?>
+                            </td>
+                            <td>
+                                <?= htmlspecialchars($r['checked_out_at'] ?? '—') ?>
+                            </td>
                             <td>
                                 <span class="badge badge-<?= htmlspecialchars($r['status']) ?>">
                                     <?= htmlspecialchars($r['status']) ?>
                                 </span>
                             </td>
                             <td>
-                                <!-- Approve/Reject only if status is pending -->
                                 <?php if ($r['status'] === 'pending'): ?>
                                     <form action="update_status.php" method="POST" style="display:inline">
                                         <input type="hidden" name="request_id" value="<?= (int) $r['request_id'] ?>">
@@ -272,7 +306,6 @@ $requests = $stmt->fetchAll();
                                     </form>
                                 <?php endif; ?>
 
-                                <!-- Delete ONLY allowed for pending or rejected requests -->
                                 <?php if ($r['status'] === 'pending' || $r['status'] === 'rejected'): ?>
                                     <form action="delete_request.php" method="POST" style="display:inline">
                                         <input type="hidden" name="request_id" value="<?= (int) $r['request_id'] ?>">
@@ -281,7 +314,6 @@ $requests = $stmt->fetchAll();
                                             onclick="return confirm('Permanently delete this request?')">Delete</button>
                                     </form>
                                 <?php else: ?>
-                                    <!-- Approved, checked_in, and checked_out are permanent audit trail -->
                                     <span class="locked">Audit trail (locked)</span>
                                 <?php endif; ?>
                             </td>

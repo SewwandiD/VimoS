@@ -22,7 +22,7 @@ function send_vimos_email(
     string $to_name,
     string $subject,
     string $html_body,
-    ?string $inline_image_path = null,
+    ?string $inline_image_bytes = null,
     string $inline_cid = ''
 ): array {
     // Pass true to enable PHPMailer exceptions so errors are caught cleanly
@@ -43,9 +43,9 @@ function send_vimos_email(
         $mail->setFrom(SMTP_USER, SMTP_FROM_NAME);
         $mail->addAddress($to_email, $to_name);
 
-        // 3. Optional inline image (will be used in Slice 3 to embed the visitor's QR code)
-        if ($inline_image_path !== null && $inline_cid !== '' && file_exists($inline_image_path)) {
-            $mail->addEmbeddedImage($inline_image_path, $inline_cid);
+        // 3. Optional inline PNG image bytes (used in Slice 3 to embed the visitor's QR code)
+        if ($inline_image_bytes !== null && $inline_cid !== '') {
+            $mail->addStringEmbeddedImage($inline_image_bytes, $inline_cid, 'vimos_qr.png', 'base64', 'image/png');
         }
 
         // 4. Set HTML email content + plain-text fallback

@@ -174,6 +174,7 @@ if (!$token_invalid && $host && $_SERVER['REQUEST_METHOD'] === 'POST') {
             text-decoration: underline;
         }
     </style>
+    <link rel="stylesheet" href="css/style.css">
 </head>
 
 <body>

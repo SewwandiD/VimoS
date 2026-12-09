@@ -12,12 +12,13 @@ if (is_host_logged_in()) {
 }
 
 $error_message = '';
-$error_message = '';
 $success_message = '';
 
 // Show green confirmation banner after a successful password reset (Post-Redirect-Get)
 if (isset($_GET['reset']) && $_GET['reset'] === '1') {
     $success_message = 'Password updated successfully! Please sign in with your new password.';
+} elseif (isset($_GET['timeout']) && $_GET['timeout'] === '1') {
+    $error_message = 'You were automatically logged out after 8 hours of inactivity. Please sign in again.';
 }
 
 // Only process when form is submitted via POST
@@ -45,6 +46,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $_SESSION['host_id'] = $host['host_id'];
                 $_SESSION['host_name'] = $host['name'];
                 $_SESSION['host_role'] = $host['role'];
+                $_SESSION['last_activity'] = time();
 
                 // Send the now-authenticated user to the dashboard
                 header('Location: dashboard.php');
@@ -168,6 +170,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             font-size: 0.9rem;
         }
     </style>
+    <link rel="stylesheet" href="css/style.css">
 </head>
 
 <body>

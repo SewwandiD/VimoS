@@ -262,6 +262,7 @@ try {
             font-style: italic;
         }
     </style>
+    <link rel="stylesheet" href="css/style.css">
 </head>
 
 <body>

@@ -46,6 +46,12 @@ $current_page = basename($_SERVER['PHP_SELF']);
         color: #0066cc;
         font-weight: bold;
     }
+
+    @media print {
+        .vimos-topbar {
+            display: none !important;
+        }
+    }
 </style>
 
 <header class="vimos-topbar">
@@ -61,11 +67,24 @@ $current_page = basename($_SERVER['PHP_SELF']);
             class="<?= in_array($current_page, ['visitors.php', 'visitor_edit.php'], true) ? 'active' : '' ?>">Visitor
             directory</a>
 
+        <a href="reports.php" class="<?= $current_page === 'reports.php' ? 'active' : '' ?>">Reports</a>
         <!-- Only render the Manage hosts menu link when an Admin is logged in -->
         <?php if (is_admin()): ?>
             <a href="signup.php" class="<?= $current_page === 'signup.php' ? 'active' : '' ?>">Manage hosts</a>
         <?php endif; ?>
-
+        <!-- Only regular hosts set visiting hours (Admins do not receive visitors) -->
+        <?php if (!is_admin()): ?>
+            <a href="availability.php" class="<?= $current_page === 'availability.php' ? 'active' : '' ?>">My
+                availability</a>
+        <?php endif; ?>
         <a href="logout.php">Logout</a>
     </nav>
 </header>
+<script>
+    // If Chrome/Safari restores a protected page from Back-Forward Cache (bfcache), force a server check
+    window.addEventListener('pageshow', function (event) {
+        if (event.persisted) {
+            window.location.reload();
+        }
+    });
+</script>

@@ -135,6 +135,25 @@ ALTER TABLE `visit_requests`
 ADD CONSTRAINT `fk_host` FOREIGN KEY (`host_id`) REFERENCES `hosts` (`host_id`),
 ADD CONSTRAINT `fk_visitor` FOREIGN KEY (`visitor_id`) REFERENCES `visitors` (`visitor_id`);
 
+CREATE TABLE `host_availability` (
+    `availability_id` int(11) NOT NULL AUTO_INCREMENT,
+    `host_id` int(11) NOT NULL,
+    `day_of_week` enum(
+        'Monday',
+        'Tuesday',
+        'Wednesday',
+        'Thursday',
+        'Friday',
+        'Saturday',
+        'Sunday'
+    ) NOT NULL,
+    `start_time` time NOT NULL,
+    `end_time` time NOT NULL,
+    PRIMARY KEY (`availability_id`),
+    KEY `fk_avail_host` (`host_id`),
+    CONSTRAINT `fk_avail_host` FOREIGN KEY (`host_id`) REFERENCES `hosts` (`host_id`) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_general_ci;
+
 COMMIT;
 
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */
