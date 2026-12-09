@@ -1,0 +1,2 @@
+$kind: collection
+description: Automated Postman test cases covering public form validation, session auth, Admin RBAC, IDOR checks, and QR scan validation.

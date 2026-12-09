@@ -2,6 +2,12 @@
 workspace:
   id: 2a64f083-12fc-4b0b-830a-9fd7f179bd49
 
+# Each entry here maps a local resource to one or more corresponding objects in Postman Cloud
+
+cloudResources:
+  collections:
+    ../postman/collections/VimoS Functional & Security Test Suite: fa023cff-687a-49b6-b345-61ea5bed2674
+
 # All resources in the `postman/` folder are automatically registered in Local View.
 # Point to additional files outside the `postman/` folder to register them individually. Example:
 #localResources:

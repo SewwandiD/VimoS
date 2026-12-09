@@ -1,0 +1,10 @@
+$kind: http-request
+url: http://localhost/Vimos/public/dashboard.php
+method: GET
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Unauthenticated user bounced to login page', () => pm.expect(pm.response.text()).to.include('Host &amp; Admin Login'));
+      pm.test('Dashboard content never exposed', () => pm.expect(pm.response.text()).to.not.include('Pending Visit Requests'));
+    language: text/javascript
+order: 5000

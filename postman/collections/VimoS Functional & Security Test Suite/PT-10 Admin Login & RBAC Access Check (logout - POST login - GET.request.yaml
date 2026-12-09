@@ -1,0 +1,18 @@
+$kind: http-request
+name: PT-10 Admin Login & RBAC Access Check (logout -> POST login -> GET signup)
+url: http://localhost/Vimos/public/login.php
+method: POST
+headers:
+  Content-Type: application/x-www-form-urlencoded
+body:
+  type: urlencoded
+  content:
+    email: admin@vimos.local
+    password: admin123
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Admin portal unlocked for admin@vimos.local', () => pm.expect(pm.response.text()).to.include('VimoS Admin Portal'));
+      pm.test('Manage hosts tab visible to Admin', () => pm.expect(pm.response.text()).to.include('Manage hosts'));
+    language: text/javascript
+order: 11000

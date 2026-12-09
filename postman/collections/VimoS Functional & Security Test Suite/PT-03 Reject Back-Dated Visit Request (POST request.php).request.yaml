@@ -1,0 +1,23 @@
+$kind: http-request
+url: http://localhost/Vimos/public/request.php
+method: POST
+headers:
+  Content-Type: application/x-www-form-urlencoded
+body:
+  type: urlencoded
+  content:
+    name: Postman Visitor
+    nic: 123456789V
+    phone: "0771234567"
+    email: postman@example.com
+    host_id: "1"
+    purpose_type: Business Meeting
+    expected_date: 2025-01-01
+    expected_time: 10:00
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('HTTP 200 rendered with validation feedback', () => pm.response.to.have.status(200));
+      pm.test('Server blocks past dates', () => pm.expect(pm.response.text()).to.include('cannot be in the past'));
+    language: text/javascript
+order: 3000

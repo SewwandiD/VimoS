@@ -1,0 +1,11 @@
+$kind: http-request
+url: http://localhost/Vimos/public/request.php
+method: GET
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('HTTP 200 OK', () => pm.response.to.have.status(200));
+      pm.test('Shows predefined visit reasons', () => pm.expect(pm.response.text()).to.include('Business Meeting'));
+      pm.test('Hides System Admin from host dropdown', () => pm.expect(pm.response.text()).to.not.include('System Admin'));
+    language: text/javascript
+order: 1000

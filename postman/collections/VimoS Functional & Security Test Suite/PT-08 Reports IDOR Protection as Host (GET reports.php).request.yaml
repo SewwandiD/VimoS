@@ -1,0 +1,15 @@
+$kind: http-request
+url: http://localhost/Vimos/public/reports.php?from_date=2026-12-01&to_date=2026-12-31&host_id=3
+method: GET
+queryParams:
+  from_date: 2026-12-01
+  to_date: 2026-12-31
+  host_id: "3"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('HTTP 200 OK', () => pm.response.to.have.status(200));
+      pm.test('Report Summary loads cleanly', () => pm.expect(pm.response.text()).to.include('Report Summary'));
+      pm.test('Admin Host Filter stays hidden for regular Host', () => pm.expect(pm.response.text()).to.not.include('Host (Admin Filter)'));
+    language: text/javascript
+order: 8000

@@ -1,0 +1,23 @@
+$kind: http-request
+url: http://localhost/Vimos/public/request.php
+method: POST
+headers:
+  Content-Type: application/x-www-form-urlencoded
+body:
+  type: urlencoded
+  content:
+    name: Postman Visitor
+    nic: "12345"
+    phone: "0771234567"
+    email: postman@example.com
+    host_id: "1"
+    purpose_type: Business Meeting
+    expected_date: 2026-12-20
+    expected_time: 10:00
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('HTTP 200 rendered with validation feedback', () => pm.response.to.have.status(200));
+      pm.test('Server rejects invalid NIC bypassing HTML5', () => pm.expect(pm.response.text()).to.include('Invalid NIC format'));
+    language: text/javascript
+order: 2000

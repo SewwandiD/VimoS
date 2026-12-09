@@ -1,0 +1,12 @@
+$kind: http-request
+url: http://localhost/Vimos/public/scan.php?token=invalid_token_999
+method: GET
+queryParams:
+  token: invalid_token_999
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('HTTP 200 OK', () => pm.response.to.have.status(200));
+      pm.test('Invalid QR pass is blocked cleanly', () => pm.expect(pm.response.text()).to.include('Invalid or Unapproved Visitor Pass'));
+    language: text/javascript
+order: 9000

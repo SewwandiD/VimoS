@@ -1,0 +1,345 @@
+{
+    "info": {
+        "_postman_id": "vimos-test-suite-2026",
+        "name": "VimoS Functional & Security Test Suite",
+        "description": "Automated Postman test cases covering public form validation, session auth, Admin RBAC, IDOR checks, and QR scan validation.",
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    },
+    "item": [
+        {
+            "name": "PT-01 Public Request Form (GET request.php)",
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "exec": [
+                            "pm.test('HTTP 200 OK', () => pm.response.to.have.status(200));",
+                            "pm.test('Shows predefined visit reasons', () => pm.expect(pm.response.text()).to.include('Business Meeting'));",
+                            "pm.test('Hides System Admin from host dropdown', () => pm.expect(pm.response.text()).to.not.include('System Admin'));"
+                        ],
+                        "type": "text/javascript"
+                    }
+                }
+            ],
+            "request": {
+                "method": "GET",
+                "url": "http://localhost/Vimos/public/request.php"
+            }
+        },
+        {
+            "name": "PT-02 Reject Invalid NIC Server-Side (POST request.php)",
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "exec": [
+                            "pm.test('HTTP 200 rendered with validation feedback', () => pm.response.to.have.status(200));",
+                            "pm.test('Server rejects invalid NIC bypassing HTML5', () => pm.expect(pm.response.text()).to.include('Invalid NIC format'));"
+                        ],
+                        "type": "text/javascript"
+                    }
+                }
+            ],
+            "request": {
+                "method": "POST",
+                "header": [
+                    {
+                        "key": "Content-Type",
+                        "value": "application/x-www-form-urlencoded"
+                    }
+                ],
+                "url": "http://localhost/Vimos/public/request.php",
+                "body": {
+                    "mode": "urlencoded",
+                    "urlencoded": [
+                        {
+                            "key": "name",
+                            "value": "Postman Visitor"
+                        },
+                        {
+                            "key": "nic",
+                            "value": "12345"
+                        },
+                        {
+                            "key": "phone",
+                            "value": "0771234567"
+                        },
+                        {
+                            "key": "email",
+                            "value": "postman@example.com"
+                        },
+                        {
+                            "key": "host_id",
+                            "value": "1"
+                        },
+                        {
+                            "key": "purpose_type",
+                            "value": "Business Meeting"
+                        },
+                        {
+                            "key": "expected_date",
+                            "value": "2026-12-20"
+                        },
+                        {
+                            "key": "expected_time",
+                            "value": "10:00"
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "name": "PT-03 Reject Back-Dated Visit Request (POST request.php)",
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "exec": [
+                            "pm.test('HTTP 200 rendered with validation feedback', () => pm.response.to.have.status(200));",
+                            "pm.test('Server blocks past dates', () => pm.expect(pm.response.text()).to.include('cannot be in the past'));"
+                        ],
+                        "type": "text/javascript"
+                    }
+                }
+            ],
+            "request": {
+                "method": "POST",
+                "header": [
+                    {
+                        "key": "Content-Type",
+                        "value": "application/x-www-form-urlencoded"
+                    }
+                ],
+                "url": "http://localhost/Vimos/public/request.php",
+                "body": {
+                    "mode": "urlencoded",
+                    "urlencoded": [
+                        {
+                            "key": "name",
+                            "value": "Postman Visitor"
+                        },
+                        {
+                            "key": "nic",
+                            "value": "123456789V"
+                        },
+                        {
+                            "key": "phone",
+                            "value": "0771234567"
+                        },
+                        {
+                            "key": "email",
+                            "value": "postman@example.com"
+                        },
+                        {
+                            "key": "host_id",
+                            "value": "1"
+                        },
+                        {
+                            "key": "purpose_type",
+                            "value": "Business Meeting"
+                        },
+                        {
+                            "key": "expected_date",
+                            "value": "2025-01-01"
+                        },
+                        {
+                            "key": "expected_time",
+                            "value": "10:00"
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "name": "PT-04 Ensure Logged-Out Clean State (GET logout.php)",
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "exec": [
+                            "pm.test('Redirects cleanly to login page', () => pm.expect(pm.response.text()).to.include('Host &amp; Admin Login'));"
+                        ],
+                        "type": "text/javascript"
+                    }
+                }
+            ],
+            "request": {
+                "method": "GET",
+                "url": "http://localhost/Vimos/public/logout.php"
+            }
+        },
+        {
+            "name": "PT-05 Block Unauthenticated Dashboard Access (GET dashboard.php)",
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "exec": [
+                            "pm.test('Unauthenticated user bounced to login page', () => pm.expect(pm.response.text()).to.include('Host &amp; Admin Login'));",
+                            "pm.test('Dashboard content never exposed', () => pm.expect(pm.response.text()).to.not.include('Pending Visit Requests'));"
+                        ],
+                        "type": "text/javascript"
+                    }
+                }
+            ],
+            "request": {
+                "method": "GET",
+                "url": "http://localhost/Vimos/public/dashboard.php"
+            }
+        },
+        {
+            "name": "PT-06 Regular Host Login Success (POST login.php)",
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "exec": [
+                            "pm.test('HTTP 200 after login redirect', () => pm.response.to.have.status(200));",
+                            "pm.test('Lands on Sarah Host Dashboard', () => pm.expect(pm.response.text()).to.include('Welcome,'));",
+                            "pm.test('Admin tab hidden for regular Host', () => pm.expect(pm.response.text()).to.not.include('href=\"signup.php\"'));"
+                        ],
+                        "type": "text/javascript"
+                    }
+                }
+            ],
+            "request": {
+                "method": "POST",
+                "header": [
+                    {
+                        "key": "Content-Type",
+                        "value": "application/x-www-form-urlencoded"
+                    }
+                ],
+                "url": "http://localhost/Vimos/public/login.php",
+                "body": {
+                    "mode": "urlencoded",
+                    "urlencoded": [
+                        {
+                            "key": "email",
+                            "value": "sarah@vimos.local"
+                        },
+                        {
+                            "key": "password",
+                            "value": "host123"
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "name": "PT-07 Block Regular Host from Admin Page (GET signup.php)",
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "exec": [
+                            "pm.test('require_admin blocks regular Host', () => pm.expect(pm.response.text()).to.not.include('Register New Staff Account'));",
+                            "pm.test('Redirects regular Host back to dashboard', () => pm.expect(pm.response.text()).to.include('Welcome,'));"
+                        ],
+                        "type": "text/javascript"
+                    }
+                }
+            ],
+            "request": {
+                "method": "GET",
+                "url": "http://localhost/Vimos/public/signup.php"
+            }
+        },
+        {
+            "name": "PT-08 Reports IDOR Protection as Host (GET reports.php)",
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "exec": [
+                            "pm.test('HTTP 200 OK', () => pm.response.to.have.status(200));",
+                            "pm.test('Report Summary loads cleanly', () => pm.expect(pm.response.text()).to.include('Report Summary'));",
+                            "pm.test('Admin Host Filter stays hidden for regular Host', () => pm.expect(pm.response.text()).to.not.include('Host (Admin Filter)'));"
+                        ],
+                        "type": "text/javascript"
+                    }
+                }
+            ],
+            "request": {
+                "method": "GET",
+                "url": "http://localhost/Vimos/public/reports.php?from_date=2026-12-01&to_date=2026-12-31&host_id=3"
+            }
+        },
+        {
+            "name": "PT-09 Reject Invalid QR Pass Token (GET scan.php)",
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "exec": [
+                            "pm.test('HTTP 200 OK', () => pm.response.to.have.status(200));",
+                            "pm.test('Invalid QR pass is blocked cleanly', () => pm.expect(pm.response.text()).to.include('Invalid or Unapproved Visitor Pass'));"
+                        ],
+                        "type": "text/javascript"
+                    }
+                }
+            ],
+            "request": {
+                "method": "GET",
+                "url": "http://localhost/Vimos/public/scan.php?token=invalid_token_999"
+            }
+        },
+        {
+            "name": "PT-09b Logout Host Before Admin Test (GET logout.php)",
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "exec": [
+                            "pm.test('Host session cleared before Admin login', () => pm.expect(pm.response.text()).to.include('Host &amp; Admin Login'));"
+                        ],
+                        "type": "text/javascript"
+                    }
+                }
+            ],
+            "request": {
+                "method": "GET",
+                "url": "http://localhost/Vimos/public/logout.php"
+            }
+        },
+        {
+            "name": "PT-10 Admin Login & RBAC Access Check (logout -> POST login -> GET signup)",
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "exec": [
+                            "pm.test('Admin portal unlocked for admin@vimos.local', () => pm.expect(pm.response.text()).to.include('VimoS Admin Portal'));",
+                            "pm.test('Manage hosts tab visible to Admin', () => pm.expect(pm.response.text()).to.include('Manage hosts'));"
+                        ],
+                        "type": "text/javascript"
+                    }
+                }
+            ],
+            "request": {
+                "method": "POST",
+                "header": [
+                    {
+                        "key": "Content-Type",
+                        "value": "application/x-www-form-urlencoded"
+                    }
+                ],
+                "url": "http://localhost/Vimos/public/login.php",
+                "body": {
+                    "mode": "urlencoded",
+                    "urlencoded": [
+                        {
+                            "key": "email",
+                            "value": "admin@vimos.local"
+                        },
+                        {
+                            "key": "password",
+                            "value": "admin123"
+                        }
+                    ]
+                }
+            },
+            "event_pre_note": "If running individually after PT-06, run PT-04 logout first."
+        }
+    ]
+}

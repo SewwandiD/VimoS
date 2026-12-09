@@ -1,0 +1,10 @@
+$kind: http-request
+url: http://localhost/Vimos/public/signup.php
+method: GET
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('require_admin blocks regular Host', () => pm.expect(pm.response.text()).to.not.include('Register New Staff Account'));
+      pm.test('Redirects regular Host back to dashboard', () => pm.expect(pm.response.text()).to.include('Welcome,'));
+    language: text/javascript
+order: 7000
