@@ -22,8 +22,10 @@ if (isset($_GET['added']) && $_GET['added'] === '1') {
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $form_action = $_POST['form_action'] ?? '';
 
+    if (!verify_csrf_token()) {
+        $error_message = 'Invalid or expired security token. Please refresh the page and try again.';
     // --- CREATE: Register a new host or admin account ---
-    if ($form_action === 'add_host') {
+    } elseif ($form_action === 'add_host') {
         $name = trim($_POST['name'] ?? '');
         $email = trim($_POST['email'] ?? '');
         $password = $_POST['password'] ?? '';          // Do NOT trim passwords
@@ -287,6 +289,7 @@ try {
         <section class="card">
             <h2>➕ Register New Staff Account</h2>
             <form action="signup.php" method="POST" class="form-grid">
+                <?= csrf_field() ?>
                 <input type="hidden" name="form_action" value="add_host">
 
                 <div class="form-group">
@@ -370,6 +373,7 @@ try {
                                 <span class="locked">Has visits (locked)</span>
                             <?php else: ?>
                                 <form action="signup.php" method="POST" style="display:inline">
+                                    <?= csrf_field() ?>
                                     <input type="hidden" name="form_action" value="delete_host">
                                     <input type="hidden" name="host_id" value="<?= (int) $h['host_id'] ?>">
                                     <button type="submit" class="btn-delete"

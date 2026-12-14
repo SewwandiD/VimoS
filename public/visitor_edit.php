@@ -28,8 +28,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $phone = trim($_POST['phone'] ?? '');
     $email = trim($_POST['email'] ?? '');
 
-    // Validate using the same rules as request.php and visitors.php
-    if (empty($name) || empty($email)) {
+    // Validate CSRF token and input using the same rules as request.php and visitors.php
+    if (!verify_csrf_token()) {
+        $error_message = 'Invalid or expired security token. Please refresh the page and try again.';
+    } elseif (empty($name) || empty($email)) {
         $error_message = 'Name and Email are required.';
     } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $error_message = 'Please enter a valid email address.';
@@ -198,6 +200,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <?php endif; ?>
 
         <form action="visitor_edit.php?id=<?= (int) $visitor['visitor_id'] ?>" method="POST">
+            <?= csrf_field() ?>
             <input type="hidden" name="visitor_id" value="<?= (int) $visitor['visitor_id'] ?>">
 
             <div class="form-group">

@@ -2,6 +2,7 @@
 // public/request.php
 
 require_once __DIR__ . '/../config/db.php';
+require_once __DIR__ . '/../includes/auth.php';
 
 // Predefined visit reasons (server-side whitelist keeps reports and host reviews standardized)
 $predefined_reasons = [
@@ -39,7 +40,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     // Basic server-side validation (never trust client-side validation alone)
-    if (empty($name) || empty($nic) || empty($email) || $host_id <= 0 || empty($purpose_type) || empty($expected_date) || empty($expected_time)) {
+    if (!verify_csrf_token()) {
+        $error_message = 'Invalid or expired security token. Please refresh the page and try again.';
+    } elseif (empty($name) || empty($nic) || empty($email) || $host_id <= 0 || empty($purpose_type) || empty($expected_date) || empty($expected_time)) {
         $error_message = 'Please fill in all required fields.';
     } elseif (!in_array($purpose_type, $predefined_reasons, true)) {
         // Reject tampered values not in our predefined list
@@ -71,6 +74,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (!$checkHostStmt->fetch()) {
                     $error_message = 'Please select a valid host to visit.';
                 } else {
+                    // Check first if the host explicitly blocked this specific calendar date (holiday / leave)
+                    $blockStmt = $pdo->prepare("
+                        SELECT reason
+                        FROM host_blocked_dates
+                        WHERE host_id = ? AND blocked_date = ?
+                    ");
+                    $blockStmt->execute([$host_id, $expected_date]);
+                    $blocked_row = $blockStmt->fetch();
+
+                    if ($blocked_row) {
+                        $formatted_date = date('M d, Y', strtotime($expected_date));
+                        $reason_note = !empty($blocked_row['reason']) ? ' (' . $blocked_row['reason'] . ')' : '';
+                        $error_message = "Selected host is unavailable on {$formatted_date}{$reason_note}. Please choose another date.";
+                    } else {
                     // Check the selected host's weekly availability in host_availability
                     $visit_day = date('l', strtotime($expected_date)); // e.g. 'Monday'
                     $visit_time_sql = $expected_time . ':00';           // e.g. '14:30:00'
@@ -136,6 +153,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $success_message = 'Your visit request has been submitted successfully! The host will review it shortly.';
                         // Clear $_POST so the form resets cleanly after a successful submission
                         $_POST = [];
+                        }
                     }
                 }
             } catch (Exception $e) {
@@ -177,6 +195,27 @@ try {
     }
 } catch (PDOException $e) {
     // Keep empty array cleanly if schedule fails to load
+}
+
+// 4. Fetch upcoming blocked dates (holidays / leave) per regular host for live form preview
+$blocked_map = [];
+try {
+    $blockMapStmt = $pdo->query("
+        SELECT hb.host_id, hb.blocked_date, hb.reason
+        FROM host_blocked_dates hb
+        JOIN hosts h ON h.host_id = hb.host_id
+        WHERE h.role = 'host' AND hb.blocked_date >= CURDATE()
+        ORDER BY hb.blocked_date ASC
+    ");
+    foreach ($blockMapStmt->fetchAll() as $b) {
+        $hid = (int) $b['host_id'];
+        $blocked_map[$hid][] = [
+            'date' => date('M d, Y', strtotime($b['blocked_date'])),
+            'reason' => $b['reason'] ?? '',
+        ];
+    }
+} catch (PDOException $e) {
+    // Keep empty array cleanly if blocked dates table does not exist yet
 }
 ?>
 <!DOCTYPE html>
@@ -314,6 +353,7 @@ try {
         <?php endif; ?>
 
         <form action="request.php" method="POST">
+            <?= csrf_field() ?>
             <div class="form-group">
                 <label for="name">Full Name *</label>
                 <input type="text" id="name" name="name" required placeholder="e.g. Jane Doe"
@@ -422,8 +462,9 @@ try {
         // Run once on page load in case "Other" was already selected before a validation error
         toggleOtherPurpose();
 
-        // Weekly schedules passed safely from PHP as JSON
+        // Weekly schedules and upcoming blocked dates passed safely from PHP as JSON
         const hostSchedules = <?= json_encode($availability_map, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+        const hostBlockedDates = <?= json_encode($blocked_map, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 
         // Show the selected host's available days and times immediately underneath the Host dropdown
         function showHostAvailability() {
@@ -438,6 +479,7 @@ try {
             }
 
             const slots = hostSchedules[hostId] || [];
+            const blocked = hostBlockedDates[hostId] || [];
             box.innerHTML = '';
 
             const title = document.createElement('strong');
@@ -455,6 +497,24 @@ try {
                     ul.appendChild(li);
                 });
                 box.appendChild(ul);
+            }
+
+            if (blocked.length > 0) {
+                const blockTitle = document.createElement('strong');
+                blockTitle.style.display = 'block';
+                blockTitle.style.marginTop = '8px';
+                blockTitle.style.color = '#856404';
+                blockTitle.textContent = '🚫 Blocked / Holiday Dates:';
+                box.appendChild(blockTitle);
+
+                const blockUl = document.createElement('ul');
+                blockUl.style.color = '#856404';
+                blocked.forEach(function (item) {
+                    const li = document.createElement('li');
+                    li.textContent = item.date + (item.reason ? ' — ' + item.reason : '');
+                    blockUl.appendChild(li);
+                });
+                box.appendChild(blockUl);
             }
 
             box.style.display = 'block';

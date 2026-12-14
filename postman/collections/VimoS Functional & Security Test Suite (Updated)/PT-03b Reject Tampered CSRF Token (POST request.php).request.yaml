@@ -1,0 +1,17 @@
+$kind: http-request
+url: http://localhost/Vimos/public/request.php
+method: POST
+headers:
+  Content-Type: application/x-www-form-urlencoded
+body:
+  type: urlencoded
+  content:
+    csrf_token: tampered_invalid_csrf_token
+    name: CSRF Test
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('HTTP 200 rendered with CSRF rejection notice', () => pm.response.to.have.status(200));
+      pm.test('Server rejects forged/missing CSRF token', () => pm.expect(pm.response.text()).to.include('Invalid or expired security token'));
+    language: text/javascript
+order: 4000

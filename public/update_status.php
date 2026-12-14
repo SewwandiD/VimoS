@@ -15,6 +15,14 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
+$redirect = ($_POST['from'] ?? '') === 'requests' ? 'visit_requests.php' : 'dashboard.php';
+
+// 2b. Verify CSRF token before making any status or email changes
+if (!verify_csrf_token()) {
+    header('Location: ' . $redirect . '?error=csrf');
+    exit;
+}
+
 // 3. Cast request_id to integer and read the button action ('approve' or 'reject')
 $request_id = (int) ($_POST['request_id'] ?? 0);
 $action = $_POST['action'] ?? '';
@@ -88,7 +96,7 @@ if ($action === 'approve') {
             ";
 
             // Send the approval email with the QR PNG embedded inline via CID 'vimos_qr'
-            send_vimos_email(
+            $mailResult = send_vimos_email(
                 $visit['visitor_email'],
                 $visit['visitor_name'],
                 'Your VimoS Visitor QR Pass (Approved)',
@@ -96,6 +104,7 @@ if ($action === 'approve') {
                 ($qr_png_bytes !== false) ? $qr_png_bytes : null,
                 'vimos_qr'
             );
+            $query_flag = $mailResult['ok'] ? '?msg=approved_ok' : '?msg=approved_mail_fail';
         }
     } else {
         $query_flag = '?error=expired';
@@ -107,8 +116,53 @@ if ($action === 'approve') {
         WHERE request_id = ? AND host_id = ? AND status = 'pending'
     ");
     $stmt->execute([$request_id, $_SESSION['host_id']]);
+
+    if ($stmt->rowCount() === 1) {
+        $infoStmt = $pdo->prepare("
+            SELECT v.name AS visitor_name, v.email AS visitor_email,
+                   h.name AS host_name,
+                   vr.purpose, vr.expected_visit_at
+            FROM visit_requests vr
+            JOIN visitors v ON vr.visitor_id = v.visitor_id
+            JOIN hosts h ON vr.host_id = h.host_id
+            WHERE vr.request_id = ?
+        ");
+        $infoStmt->execute([$request_id]);
+        $visit = $infoStmt->fetch();
+
+        if ($visit) {
+            $safe_visitor = htmlspecialchars($visit['visitor_name']);
+            $safe_host = htmlspecialchars($visit['host_name']);
+            $safe_purpose = htmlspecialchars($visit['purpose']);
+            $safe_time = htmlspecialchars($visit['expected_visit_at']);
+            $safe_book_url = htmlspecialchars(BASE_URL . '/request.php');
+
+            $html_body = "
+                <div style='font-family: sans-serif; color: #333; line-height: 1.6; max-width: 520px;'>
+                    <h2 style='color: #dc3545;'>Visit Request Update — VimoS</h2>
+                    <p>Hello <strong>{$safe_visitor}</strong>,</p>
+                    <p>Unfortunately, your visit request with <strong>{$safe_host}</strong> could not be approved at this time.</p>
+                    <table style='width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 0.95rem;'>
+                        <tr><td style='padding: 6px 0; color: #666;'><strong>Host:</strong></td><td>{$safe_host}</td></tr>
+                        <tr><td style='padding: 6px 0; color: #666;'><strong>Purpose:</strong></td><td>{$safe_purpose}</td></tr>
+                        <tr><td style='padding: 6px 0; color: #666;'><strong>Requested Slot:</strong></td><td>{$safe_time}</td></tr>
+                    </table>
+                    <p>You may submit a new visit request for another available time slot here:<br>
+                        <a href='{$safe_book_url}' style='color: #0066cc;'>{$safe_book_url}</a>
+                    </p>
+                </div>
+            ";
+
+            $mailResult = send_vimos_email(
+                $visit['visitor_email'],
+                $visit['visitor_name'],
+                'Update on Your VimoS Visit Request',
+                $html_body
+            );
+            $query_flag = $mailResult['ok'] ? '?msg=rejected_ok' : '?msg=rejected_mail_fail';
+        }
+    }
 }
 
-$redirect = ($_POST['from'] ?? '') === 'requests' ? 'visit_requests.php' : 'dashboard.php';
 header('Location: ' . $redirect . $query_flag);
 exit;

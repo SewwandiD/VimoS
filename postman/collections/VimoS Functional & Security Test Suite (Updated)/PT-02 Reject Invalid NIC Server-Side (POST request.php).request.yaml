@@ -6,6 +6,7 @@ headers:
 body:
   type: urlencoded
   content:
+    csrf_token: "{{csrf_token}}"
     name: Postman Visitor
     nic: "12345"
     phone: "0771234567"

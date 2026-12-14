@@ -12,4 +12,4 @@ scripts:
       pm.test('Report Summary loads cleanly', () => pm.expect(pm.response.text()).to.include('Report Summary'));
       pm.test('Admin Host Filter stays hidden for regular Host', () => pm.expect(pm.response.text()).to.not.include('Host (Admin Filter)'));
     language: text/javascript
-order: 8000
+order: 9000

@@ -18,7 +18,9 @@ $error_message = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $email = trim($_POST['email'] ?? '');
 
-    if (empty($email) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+    if (!verify_csrf_token()) {
+        $error_message = 'Invalid or expired security token. Please refresh the page and try again.';
+    } elseif (empty($email) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $error_message = 'Please enter a valid email address.';
     } else {
         try {
@@ -221,6 +223,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <?php endif; ?>
 
         <form action="forgot_password.php" method="POST">
+            <?= csrf_field() ?>
             <div class="form-group">
                 <label for="email">Staff Email Address</label>
                 <input type="email" id="email" name="email" required placeholder="you@example.com"

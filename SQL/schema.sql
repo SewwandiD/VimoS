@@ -87,12 +87,16 @@ CREATE TABLE `visit_requests` (
 --
 -- Indexes for table `hosts`
 --
-ALTER TABLE `hosts` ADD PRIMARY KEY (`host_id`);
+ALTER TABLE `hosts`
+ADD PRIMARY KEY (`host_id`),
+ADD UNIQUE KEY `uk_host_email` (`email`);
 
 --
 -- Indexes for table `visitors`
 --
-ALTER TABLE `visitors` ADD PRIMARY KEY (`visitor_id`);
+ALTER TABLE `visitors`
+ADD PRIMARY KEY (`visitor_id`),
+ADD UNIQUE KEY `uk_visitor_nic` (`nic`);
 
 --
 -- Indexes for table `visit_requests`
@@ -152,6 +156,16 @@ CREATE TABLE `host_availability` (
     PRIMARY KEY (`availability_id`),
     KEY `fk_avail_host` (`host_id`),
     CONSTRAINT `fk_avail_host` FOREIGN KEY (`host_id`) REFERENCES `hosts` (`host_id`) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_general_ci;
+
+CREATE TABLE `host_blocked_dates` (
+    `block_id` int(11) NOT NULL AUTO_INCREMENT,
+    `host_id` int(11) NOT NULL,
+    `blocked_date` date NOT NULL,
+    `reason` varchar(150) DEFAULT NULL,
+    PRIMARY KEY (`block_id`),
+    UNIQUE KEY `uk_host_block_date` (`host_id`, `blocked_date`),
+    CONSTRAINT `fk_block_host` FOREIGN KEY (`host_id`) REFERENCES `hosts` (`host_id`) ON DELETE CASCADE
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_general_ci;
 
 COMMIT;

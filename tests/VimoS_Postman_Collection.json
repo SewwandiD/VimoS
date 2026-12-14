@@ -1,10 +1,17 @@
 {
     "info": {
-        "_postman_id": "vimos-test-suite-2026",
-        "name": "VimoS Functional & Security Test Suite",
-        "description": "Automated Postman test cases covering public form validation, session auth, Admin RBAC, IDOR checks, and QR scan validation.",
+        "_postman_id": "vimos-test-suite-dec2026-v3",
+        "name": "VimoS Functional & Security Test Suite v3",
+        "description": "Automated Postman test cases covering public form validation, CSRF protection, session auth, Admin RBAC, IDOR checks, and QR scan validation.",
         "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
     },
+    "variable": [
+        {
+            "key": "csrf_token",
+            "value": "",
+            "type": "string"
+        }
+    ],
     "item": [
         {
             "name": "PT-01 Public Request Form (GET request.php)",
@@ -15,7 +22,10 @@
                         "exec": [
                             "pm.test('HTTP 200 OK', () => pm.response.to.have.status(200));",
                             "pm.test('Shows predefined visit reasons', () => pm.expect(pm.response.text()).to.include('Business Meeting'));",
-                            "pm.test('Hides System Admin from host dropdown', () => pm.expect(pm.response.text()).to.not.include('System Admin'));"
+                            "pm.test('Hides System Admin from host dropdown', () => pm.expect(pm.response.text()).to.not.include('System Admin'));",
+                            "const m = pm.response.text().match(/name=\"csrf_token\" value=\"([a-f0-9]{64})\"/);",
+                            "pm.test('Includes 64-char CSRF token', () => pm.expect(m).to.not.be.null);",
+                            "if (m) pm.collectionVariables.set('csrf_token', m[1]);"
                         ],
                         "type": "text/javascript"
                     }
@@ -52,6 +62,10 @@
                 "body": {
                     "mode": "urlencoded",
                     "urlencoded": [
+                        {
+                            "key": "csrf_token",
+                            "value": "{{csrf_token}}"
+                        },
                         {
                             "key": "name",
                             "value": "Postman Visitor"
@@ -115,6 +129,10 @@
                     "mode": "urlencoded",
                     "urlencoded": [
                         {
+                            "key": "csrf_token",
+                            "value": "{{csrf_token}}"
+                        },
+                        {
                             "key": "name",
                             "value": "Postman Visitor"
                         },
@@ -151,13 +169,53 @@
             }
         },
         {
+            "name": "PT-03b Reject Tampered CSRF Token (POST request.php)",
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "exec": [
+                            "pm.test('HTTP 200 rendered with CSRF rejection notice', () => pm.response.to.have.status(200));",
+                            "pm.test('Server rejects forged/missing CSRF token', () => pm.expect(pm.response.text()).to.include('Invalid or expired security token'));"
+                        ],
+                        "type": "text/javascript"
+                    }
+                }
+            ],
+            "request": {
+                "method": "POST",
+                "header": [
+                    {
+                        "key": "Content-Type",
+                        "value": "application/x-www-form-urlencoded"
+                    }
+                ],
+                "url": "http://localhost/Vimos/public/request.php",
+                "body": {
+                    "mode": "urlencoded",
+                    "urlencoded": [
+                        {
+                            "key": "csrf_token",
+                            "value": "tampered_invalid_csrf_token"
+                        },
+                        {
+                            "key": "name",
+                            "value": "CSRF Test"
+                        }
+                    ]
+                }
+            }
+        },
+        {
             "name": "PT-04 Ensure Logged-Out Clean State (GET logout.php)",
             "event": [
                 {
                     "listen": "test",
                     "script": {
                         "exec": [
-                            "pm.test('Redirects cleanly to login page', () => pm.expect(pm.response.text()).to.include('Host &amp; Admin Login'));"
+                            "pm.test('Redirects cleanly to login page', () => pm.expect(pm.response.text()).to.include('Host &amp; Admin Login'));",
+                            "const m = pm.response.text().match(/name=\"csrf_token\" value=\"([a-f0-9]{64})\"/);",
+                            "if (m) pm.collectionVariables.set('csrf_token', m[1]);"
                         ],
                         "type": "text/javascript"
                     }
@@ -176,7 +234,9 @@
                     "script": {
                         "exec": [
                             "pm.test('Unauthenticated user bounced to login page', () => pm.expect(pm.response.text()).to.include('Host &amp; Admin Login'));",
-                            "pm.test('Dashboard content never exposed', () => pm.expect(pm.response.text()).to.not.include('Pending Visit Requests'));"
+                            "pm.test('Dashboard content never exposed', () => pm.expect(pm.response.text()).to.not.include('Pending Visit Requests'));",
+                            "const m = pm.response.text().match(/name=\"csrf_token\" value=\"([a-f0-9]{64})\"/);",
+                            "if (m) pm.collectionVariables.set('csrf_token', m[1]);"
                         ],
                         "type": "text/javascript"
                     }
@@ -214,6 +274,10 @@
                 "body": {
                     "mode": "urlencoded",
                     "urlencoded": [
+                        {
+                            "key": "csrf_token",
+                            "value": "{{csrf_token}}"
+                        },
                         {
                             "key": "email",
                             "value": "sarah@vimos.local"
@@ -291,7 +355,9 @@
                     "listen": "test",
                     "script": {
                         "exec": [
-                            "pm.test('Host session cleared before Admin login', () => pm.expect(pm.response.text()).to.include('Host &amp; Admin Login'));"
+                            "pm.test('Host session cleared before Admin login', () => pm.expect(pm.response.text()).to.include('Host &amp; Admin Login'));",
+                            "const m = pm.response.text().match(/name=\"csrf_token\" value=\"([a-f0-9]{64})\"/);",
+                            "if (m) pm.collectionVariables.set('csrf_token', m[1]);"
                         ],
                         "type": "text/javascript"
                     }
@@ -300,6 +366,27 @@
             "request": {
                 "method": "GET",
                 "url": "http://localhost/Vimos/public/logout.php"
+            }
+        },
+        {
+            "name": "PT-09c Refresh Login Cookie & CSRF Token (GET login.php)",
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "exec": [
+                            "pm.test('HTTP 200 Login Page Ready', () => pm.response.to.have.status(200));",
+                            "const m = pm.response.text().match(/name=\"csrf_token\" value=\"([a-f0-9]{64})\"/);",
+                            "pm.test('Admin login CSRF token captured', () => pm.expect(m).to.not.be.null);",
+                            "if (m) pm.collectionVariables.set('csrf_token', m[1]);"
+                        ],
+                        "type": "text/javascript"
+                    }
+                }
+            ],
+            "request": {
+                "method": "GET",
+                "url": "http://localhost/Vimos/public/login.php"
             }
         },
         {
@@ -329,6 +416,10 @@
                     "mode": "urlencoded",
                     "urlencoded": [
                         {
+                            "key": "csrf_token",
+                            "value": "{{csrf_token}}"
+                        },
+                        {
                             "key": "email",
                             "value": "admin@vimos.local"
                         },
@@ -338,8 +429,7 @@
                         }
                     ]
                 }
-            },
-            "event_pre_note": "If running individually after PT-06, run PT-04 logout first."
+            }
         }
     ]
 }

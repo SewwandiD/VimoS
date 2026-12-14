@@ -6,6 +6,7 @@ headers:
 body:
   type: urlencoded
   content:
+    csrf_token: "{{csrf_token}}"
     email: sarah@vimos.local
     password: host123
 scripts:
@@ -15,4 +16,4 @@ scripts:
       pm.test('Lands on Sarah Host Dashboard', () => pm.expect(pm.response.text()).to.include('Welcome,'));
       pm.test('Admin tab hidden for regular Host', () => pm.expect(pm.response.text()).to.not.include('href="signup.php"'));
     language: text/javascript
-order: 6000
+order: 7000

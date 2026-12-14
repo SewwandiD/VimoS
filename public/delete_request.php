@@ -12,9 +12,15 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
-// 3. Read the request_id to delete and where to redirect back ('dashboard.php' or 'requests.php')
+// 3. Read the request_id to delete and where to redirect back ('dashboard.php' or 'visit_requests.php')
 $request_id = (int) ($_POST['request_id'] ?? 0);
 $redirect = ($_POST['from'] ?? '') === 'requests' ? 'visit_requests.php' : 'dashboard.php';
+
+// 3b. Enforce CSRF token check on POST
+if (!verify_csrf_token()) {
+    header('Location: ' . $redirect . '?error=csrf');
+    exit;
+}
 
 if ($request_id > 0) {
     // 4. Delete ONLY if owned by this host AND status is 'pending' or 'rejected'

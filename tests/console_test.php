@@ -35,12 +35,12 @@ function assert_true(bool $condition, string $fail_msg): void
 
 // CT-01: Database Connection & Schema Tables
 run_test('CT-01', 'Database Connection & Core Tables Exist', function () use ($pdo) {
-    $required = ['hosts', 'visitors', 'visit_requests', 'host_availability'];
+    $required = ['hosts', 'visitors', 'visit_requests', 'host_availability', 'host_blocked_dates'];
     $found = $pdo->query("SHOW TABLES")->fetchAll(PDO::FETCH_COLUMN);
     foreach ($required as $tbl) {
         assert_true(in_array($tbl, $found, true), "Missing table: {$tbl}");
     }
-    return 'Connected to MySQL; verified all 4 tables (' . implode(', ', $required) . ').';
+    return 'Connected to MySQL; verified all 5 tables (' . implode(', ', $required) . ').';
 }, $results);
 
 // CT-02: Bcrypt Password Verification for Admin & Regular Host
@@ -101,8 +101,8 @@ run_test('CT-05', 'Back-Dated Request Rejection', function () use ($pdo) {
     return "Past date (2025-01-01) rejected; future date ({$future}) accepted.";
 }, $results);
 
-// CT-06: Host Availability Overlap & Booking Window Logic (Rolled Back)
-run_test('CT-06', 'Calendar Availability Overlap & Booking Match', function () use ($pdo) {
+// CT-06: Host Availability Overlap, Slot Match & Blocked Holiday Date Check (Rolled Back)
+run_test('CT-06', 'Calendar Availability Overlap, Match & Blocked Dates', function () use ($pdo) {
     $sarah_id = (int) $pdo->query("SELECT host_id FROM hosts WHERE email = 'sarah@vimos.local'")->fetchColumn();
     assert_true($sarah_id > 0, 'Sarah host_id not found.');
 
@@ -122,8 +122,17 @@ run_test('CT-06', 'Calendar Availability Overlap & Booking Match', function () u
         $overlap->execute([$sarah_id]);
         assert_true((int) $overlap->fetchColumn() >= 1, 'Overlapping window was not caught.');
 
+        // Insert & verify a blocked holiday date
+        $testHoliday = date('Y-m-d', strtotime('+30 days'));
+        $insBlock = $pdo->prepare("INSERT INTO host_blocked_dates (host_id, blocked_date, reason) VALUES (?, ?, 'CLI Holiday Test')");
+        $insBlock->execute([$sarah_id, $testHoliday]);
+
+        $chkBlock = $pdo->prepare("SELECT reason FROM host_blocked_dates WHERE host_id = ? AND blocked_date = ?");
+        $chkBlock->execute([$sarah_id, $testHoliday]);
+        assert_true($chkBlock->fetchColumn() === 'CLI Holiday Test', 'Blocked holiday lookup failed.');
+
         $pdo->rollBack();
-        return 'Slot matching and overlap detection passed (rolled back cleanly).';
+        return 'Slot matching, overlap detection, and blocked-date lookup passed (rolled back cleanly).';
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
@@ -266,6 +275,46 @@ run_test('CT-12', 'Shared Full-Screen Stylesheet (css/style.css)', function () {
     assert_true($css !== false && strpos($status_line, '200') !== false, "css/style.css returned {$status_line}.");
     assert_true(strpos($css, '1380px') !== false, 'Expected responsive container rules in style.css.');
     return 'css/style.css returned HTTP 200 OK (' . strlen($css) . ' bytes).';
+}, $results);
+
+// CT-13: CSRF Token Rendering & Tampered POST Rejection
+run_test('CT-13', 'CSRF Token Rendering & Tampered POST Rejection', function () {
+    $getCtx = stream_context_create(['http' => ['timeout' => 5, 'ignore_errors' => true]]);
+    $reqHtml = @file_get_contents('http://127.0.0.1/Vimos/public/request.php', false, $getCtx);
+    assert_true($reqHtml !== false && isset($http_response_header), 'Could not reach request.php.');
+
+    assert_true(preg_match('/name="csrf_token"\s+value="([a-f0-9]{64})"/', $reqHtml, $tokMatch) === 1, 'Missing 64-char csrf_token input on request.php.');
+
+    $sessId = '';
+    foreach ($http_response_header as $hdr) {
+        if (preg_match('/^Set-Cookie:\s*PHPSESSID=([^;\s]+)/i', $hdr, $cMatch)) {
+            $sessId = $cMatch[1];
+        }
+    }
+    assert_true($sessId !== '', 'No PHPSESSID cookie returned by request.php.');
+
+    $postBody = http_build_query([
+        'csrf_token' => 'tampered_invalid_csrf_token',
+        'name' => 'CSRF Test',
+        'nic' => '123456789V',
+        'email' => 'csrf@example.com',
+    ]);
+    $postCtx = stream_context_create([
+        'http' => [
+            'method' => 'POST',
+            'header' => "Content-Type: application/x-www-form-urlencoded\r\nCookie: PHPSESSID={$sessId}\r\n",
+            'content' => $postBody,
+            'timeout' => 5,
+            'ignore_errors' => true,
+        ],
+    ]);
+    $postHtml = @file_get_contents('http://127.0.0.1/Vimos/public/request.php', false, $postCtx);
+    assert_true($postHtml !== false && strpos($postHtml, 'Invalid or expired security token') !== false, 'Tampered CSRF POST was not rejected!');
+
+    $loginHtml = @file_get_contents('http://127.0.0.1/Vimos/public/login.php', false, $getCtx);
+    assert_true($loginHtml !== false && preg_match('/name="csrf_token"\s+value="([a-f0-9]{64})"/', $loginHtml) === 1, 'Missing 64-char csrf_token input on login.php.');
+
+    return 'Verified 64-char CSRF token rendering on request.php & login.php, and blocked tampered POST.';
 }, $results);
 
 $passed = count(array_filter($results, fn($r) => $r['status'] === 'PASS'));

@@ -24,6 +24,10 @@ if (isset($_GET['msg'])) {
         $success_message = 'Availability time slot added to your calendar.';
     } elseif ($_GET['msg'] === 'deleted') {
         $success_message = 'Availability time slot removed.';
+    } elseif ($_GET['msg'] === 'blocked') {
+        $success_message = 'Date marked as unavailable (holiday / leave).';
+    } elseif ($_GET['msg'] === 'unblocked') {
+        $success_message = 'Blocked date removed.';
     }
 }
 
@@ -31,7 +35,9 @@ if (isset($_GET['msg'])) {
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $form_action = $_POST['form_action'] ?? '';
 
-    if ($form_action === 'add_slot') {
+    if (!verify_csrf_token()) {
+        $error_message = 'Invalid or expired security token. Please refresh the page and try again.';
+    } elseif ($form_action === 'add_slot') {
         $day_of_week = trim($_POST['day_of_week'] ?? '');
         $start_time = trim($_POST['start_time'] ?? '');
         $end_time = trim($_POST['end_time'] ?? '');
@@ -96,6 +102,62 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $error_message = 'Could not remove availability slot.';
             }
         }
+
+    } elseif ($form_action === 'add_block') {
+        $blocked_date = trim($_POST['blocked_date'] ?? '');
+        $block_reason = trim($_POST['reason'] ?? '');
+
+        $date_parts = explode('-', $blocked_date);
+        $valid_date = preg_match('/^\d{4}-\d{2}-\d{2}$/', $blocked_date) === 1
+            && count($date_parts) === 3
+            && checkdate((int) $date_parts[1], (int) $date_parts[2], (int) $date_parts[0]);
+
+        if (!$valid_date) {
+            $error_message = 'Please select a valid calendar date to block.';
+        } elseif ($blocked_date < date('Y-m-d')) {
+            $error_message = 'Blocked date cannot be in the past.';
+        } elseif (strlen($block_reason) > 150) {
+            $error_message = 'Reason must be 150 characters or fewer.';
+        } else {
+            try {
+                $dupStmt = $pdo->prepare("SELECT block_id FROM host_blocked_dates WHERE host_id = ? AND blocked_date = ?");
+                $dupStmt->execute([$host_id, $blocked_date]);
+
+                if ($dupStmt->fetch()) {
+                    $error_message = "You have already blocked {$blocked_date}.";
+                } else {
+                    $insBlock = $pdo->prepare("
+                        INSERT INTO host_blocked_dates (host_id, blocked_date, reason)
+                        VALUES (?, ?, ?)
+                    ");
+                    $insBlock->execute([$host_id, $blocked_date, $block_reason !== '' ? $block_reason : null]);
+
+                    header('Location: availability.php?msg=blocked');
+                    exit;
+                }
+            } catch (PDOException $e) {
+                $error_message = 'Could not save blocked date. Please try again.';
+            }
+        }
+
+    } elseif ($form_action === 'delete_block') {
+        $block_id = (int) ($_POST['block_id'] ?? 0);
+
+        if ($block_id > 0) {
+            try {
+                // Enforce ownership (AND host_id = ?) so one host can NEVER delete another host's blocked dates
+                $delBlock = $pdo->prepare("
+                    DELETE FROM host_blocked_dates
+                    WHERE block_id = ? AND host_id = ?
+                ");
+                $delBlock->execute([$block_id, $host_id]);
+
+                header('Location: availability.php?msg=unblocked');
+                exit;
+            } catch (PDOException $e) {
+                $error_message = 'Could not remove blocked date.';
+            }
+        }
     }
 }
 
@@ -108,6 +170,21 @@ $stmt = $pdo->prepare("
 ");
 $stmt->execute([$host_id]);
 $slots = $stmt->fetchAll();
+
+// 4. Fetch this host's specific blocked dates / holidays
+$blocked_dates = [];
+try {
+    $blockStmt = $pdo->prepare("
+        SELECT block_id, blocked_date, reason
+        FROM host_blocked_dates
+        WHERE host_id = ?
+        ORDER BY blocked_date ASC
+    ");
+    $blockStmt->execute([$host_id]);
+    $blocked_dates = $blockStmt->fetchAll();
+} catch (PDOException $e) {
+    $blocked_dates = [];
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -266,6 +343,7 @@ $slots = $stmt->fetchAll();
             </p>
 
             <form action="availability.php" method="POST" class="form-grid">
+                <?= csrf_field() ?>
                 <input type="hidden" name="form_action" value="add_slot">
 
                 <div class="form-group">
@@ -329,10 +407,83 @@ $slots = $stmt->fetchAll();
                             </td>
                             <td>
                                 <form action="availability.php" method="POST" style="display:inline">
+                                    <?= csrf_field() ?>
                                     <input type="hidden" name="form_action" value="delete_slot">
                                     <input type="hidden" name="availability_id" value="<?= (int) $slot['availability_id'] ?>">
                                     <button type="submit" class="btn-delete"
                                         onclick="return confirm('Remove this availability time slot?')">Remove</button>
+                                </form>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                </table>
+            <?php endif; ?>
+        </section>
+
+        <!-- CREATE: Block a Specific Holiday / Unavailable Date -->
+        <section class="card">
+            <h2>🚫 Block Holiday / Unavailable Date</h2>
+            <p style="font-size: 0.9rem; color: #555; margin-top: 0;">
+                Block specific dates (such as annual leave or holidays) so visitors cannot submit bookings for that day even during normal weekly hours.
+            </p>
+
+            <form action="availability.php" method="POST" class="form-grid">
+                <?= csrf_field() ?>
+                <input type="hidden" name="form_action" value="add_block">
+
+                <div class="form-group">
+                    <label for="blocked_date">Unavailable Date *</label>
+                    <input type="date" id="blocked_date" name="blocked_date" required min="<?= date('Y-m-d') ?>"
+                        value="<?= htmlspecialchars($_POST['blocked_date'] ?? '') ?>">
+                </div>
+
+                <div class="form-group">
+                    <label for="reason">Reason (Optional)</label>
+                    <input type="text" id="reason" name="reason" maxlength="150"
+                        placeholder="e.g. Annual Leave / Public Holiday"
+                        value="<?= htmlspecialchars($_POST['reason'] ?? '') ?>">
+                </div>
+
+                <div>
+                    <button type="submit" class="btn-primary">Block Date</button>
+                </div>
+            </form>
+        </section>
+
+        <!-- READ & DELETE: Blocked Dates & Holidays Table -->
+        <section class="card">
+            <h2>🗓️ Blocked Dates &amp; Holidays (
+                <?= count($blocked_dates) ?>)
+            </h2>
+
+            <?php if (empty($blocked_dates)): ?>
+                <p class="empty">No specific dates are blocked.</p>
+            <?php else: ?>
+                <table>
+                    <tr>
+                        <th>Date</th>
+                        <th>Day</th>
+                        <th>Reason</th>
+                        <th>Actions</th>
+                    </tr>
+                    <?php foreach ($blocked_dates as $bd): ?>
+                        <tr>
+                            <td><strong>
+                                    <?= htmlspecialchars(date('M d, Y', strtotime($bd['blocked_date']))) ?>
+                                </strong></td>
+                            <td>
+                                <?= htmlspecialchars(date('l', strtotime($bd['blocked_date']))) ?>
+                            </td>
+                            <td>
+                                <?= htmlspecialchars($bd['reason'] ?? '—') ?>
+                            </td>
+                            <td>
+                                <form action="availability.php" method="POST" style="display:inline">
+                                    <?= csrf_field() ?>
+                                    <input type="hidden" name="form_action" value="delete_block">
+                                    <input type="hidden" name="block_id" value="<?= (int) $bd['block_id'] ?>">
+                                    <button type="submit" class="btn-delete"
+                                        onclick="return confirm('Unblock this date?')">Remove</button>
                                 </form>
                             </td>
                         </tr>

@@ -3,6 +3,7 @@
 // Public security gate page opened by scanning a visitor's QR pass (Check-In & Check-Out)
 
 require_once __DIR__ . '/../config/db.php';
+require_once __DIR__ . '/../includes/auth.php';
 
 $token = trim($_POST['token'] ?? $_GET['token'] ?? '');
 $action_banner = '';
@@ -20,7 +21,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $token !== '') {
     $scan_action = $_POST['scan_action'] ?? '';
 
     try {
-        if ($scan_action === 'checkin') {
+        if (!verify_csrf_token()) {
+            $error_message = 'Invalid or expired security token. Please refresh the page and try again.';
+        } elseif ($scan_action === 'checkin') {
             // Only transition approved -> checked_in and record MySQL NOW() timestamp
             $stmt = $pdo->prepare("
                 UPDATE visit_requests
@@ -325,12 +328,14 @@ if ($token !== '') {
             <!-- Action Button based on Current State Machine Status -->
             <?php if ($visit['status'] === 'approved'): ?>
                 <form action="scan.php" method="POST">
+                    <?= csrf_field() ?>
                     <input type="hidden" name="token" value="<?= htmlspecialchars($token) ?>">
                     <input type="hidden" name="scan_action" value="checkin">
                     <button type="submit" class="btn btn-checkin">✅ Confirm Check-In</button>
                 </form>
             <?php elseif ($visit['status'] === 'checked_in'): ?>
                 <form action="scan.php" method="POST">
+                    <?= csrf_field() ?>
                     <input type="hidden" name="token" value="<?= htmlspecialchars($token) ?>">
                     <input type="hidden" name="scan_action" value="checkout">
                     <button type="submit" class="btn btn-checkout">🚪 Confirm Check-Out</button>

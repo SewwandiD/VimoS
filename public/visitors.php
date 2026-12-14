@@ -24,7 +24,9 @@ if (isset($_GET['msg'])) {
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $form_action = $_POST['form_action'] ?? '';
 
-    if ($form_action === 'add_visitor') {
+    if (!verify_csrf_token()) {
+        $error_message = 'Invalid or expired security token. Please refresh the page and try again.';
+    } elseif ($form_action === 'add_visitor') {
         $name = trim($_POST['name'] ?? '');
         $nic = strtoupper(trim($_POST['nic'] ?? ''));
         $phone = trim($_POST['phone'] ?? '');
@@ -326,6 +328,7 @@ $visitors = $stmt->fetchAll();
         <section class="card">
             <h2>➕ Add New Visitor</h2>
             <form action="visitors.php" method="POST" class="form-grid">
+                <?= csrf_field() ?>
                 <input type="hidden" name="form_action" value="add_visitor">
 
                 <div class="form-group">
@@ -408,6 +411,7 @@ $visitors = $stmt->fetchAll();
 
                                 <!-- Delete form submits via POST with confirmation -->
                                 <form action="visitors.php" method="POST" style="display:inline">
+                                    <?= csrf_field() ?>
                                     <input type="hidden" name="form_action" value="delete_visitor">
                                     <input type="hidden" name="visitor_id" value="<?= (int) $v['visitor_id'] ?>">
                                     <button type="submit" class="btn-delete"

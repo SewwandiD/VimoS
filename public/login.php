@@ -23,43 +23,47 @@ if (isset($_GET['reset']) && $_GET['reset'] === '1') {
 
 // Only process when form is submitted via POST
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-
-    $email = trim($_POST['email'] ?? '');
-    $password = $_POST['password'] ?? ''; // Do NOT trim — spaces in passwords are intentional
-
-    if (empty($email) || empty($password)) {
-        $error_message = 'Please enter both email and password.';
+    if (!verify_csrf_token()) {
+        $error_message = 'Invalid or expired security token. Please try signing in again.';
     } else {
-        try {
-            // Look up user by email only — include 'role' so we know if they are 'host' or 'admin'
-            $stmt = $pdo->prepare("SELECT host_id, name, password_hash, role FROM hosts WHERE email = ?");
-            $stmt->execute([$email]);
-            $host = $stmt->fetch(); // Returns one row as associative array, or false if not found
+        $email = trim($_POST['email'] ?? '');
+        $password = $_POST['password'] ?? ''; // Do NOT trim — spaces in passwords are intentional
 
-            // password_verify compares plain text against the stored bcrypt hash
-            if ($host && password_verify($password, $host['password_hash'])) {
+        if (empty($email) || empty($password)) {
+            $error_message = 'Please enter both email and password.';
+        } else {
+            try {
+                // Look up user by email only — include 'role' so we know if they are 'host' or 'admin'
+                $stmt = $pdo->prepare("SELECT host_id, name, password_hash, role FROM hosts WHERE email = ?");
+                $stmt->execute([$email]);
+                $host = $stmt->fetch(); // Returns one row as associative array, or false if not found
 
-                // Prevent session fixation: generate a brand-new session ID on login
-                session_regenerate_id(true);
+                // password_verify compares plain text against the stored bcrypt hash
+                if ($host && password_verify($password, $host['password_hash'])) {
 
-                // Store the authenticated user's identity AND role in the server-side session
-                $_SESSION['host_id'] = $host['host_id'];
-                $_SESSION['host_name'] = $host['name'];
-                $_SESSION['host_role'] = $host['role'];
-                $_SESSION['last_activity'] = time();
+                    // Prevent session fixation: generate a brand-new session ID and rotate CSRF token on login
+                    session_regenerate_id(true);
 
-                // Send the now-authenticated user to the dashboard
-                header('Location: dashboard.php');
-                exit;
+                    // Store the authenticated user's identity AND role in the server-side session
+                    $_SESSION['host_id'] = $host['host_id'];
+                    $_SESSION['host_name'] = $host['name'];
+                    $_SESSION['host_role'] = $host['role'];
+                    $_SESSION['last_activity'] = time();
+                    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 
-            } else {
-                // Same message whether email is wrong OR password is wrong (prevents enumeration)
-                $error_message = 'Invalid email or password.';
+                    // Send the now-authenticated user to the dashboard
+                    header('Location: dashboard.php');
+                    exit;
+
+                } else {
+                    // Same message whether email is wrong OR password is wrong (prevents enumeration)
+                    $error_message = 'Invalid email or password.';
+                }
+
+            } catch (PDOException $e) {
+                $error_message = 'A system error occurred. Please try again later.';
+                // Note: never expose $e->getMessage() to the user in production
             }
-
-        } catch (PDOException $e) {
-            $error_message = 'A system error occurred. Please try again later.';
-            // Note: never expose $e->getMessage() to the user in production
         }
     }
 }
@@ -189,6 +193,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <?php endif; ?>
 
         <form action="login.php" method="POST">
+            <?= csrf_field() ?>
 
             <div class="form-group">
                 <label for="email">Staff Email Address</label>

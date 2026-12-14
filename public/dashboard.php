@@ -205,9 +205,30 @@ $counts = array_column($stmt->fetchAll(), 'total', 'status'); // e.g. ['pending'
             </strong></p>
 
         <?php if (($_GET['error'] ?? '') === 'expired'): ?>
-            <div
-                style="background:#f8d7da; color:#721c24; border:1px solid #f5c6cb; padding:10px 14px; border-radius:4px; margin-bottom:16px; font-size:0.92rem;">
+            <div style="background:#f8d7da; color:#721c24; border:1px solid #f5c6cb; padding:10px 14px; border-radius:4px; margin-bottom:16px; font-size:0.92rem;">
                 Cannot approve a visit request whose expected date/time has already passed. You may reject or delete it.
+            </div>
+        <?php elseif (($_GET['error'] ?? '') === 'csrf'): ?>
+            <div style="background:#f8d7da; color:#721c24; border:1px solid #f5c6cb; padding:10px 14px; border-radius:4px; margin-bottom:16px; font-size:0.92rem;">
+                Security token validation failed. Please refresh and try again.
+            </div>
+        <?php endif; ?>
+
+        <?php if (($_GET['msg'] ?? '') === 'approved_ok'): ?>
+            <div style="background:#d4edda; color:#155724; border:1px solid #c3e6cb; padding:10px 14px; border-radius:4px; margin-bottom:16px; font-size:0.92rem;">
+                Visit request approved and QR pass emailed to the visitor.
+            </div>
+        <?php elseif (($_GET['msg'] ?? '') === 'approved_mail_fail'): ?>
+            <div style="background:#fff3cd; color:#856404; border:1px solid #ffeeba; padding:10px 14px; border-radius:4px; margin-bottom:16px; font-size:0.92rem;">
+                Visit request approved, but the QR email could not be sent (check SMTP/internet connection).
+            </div>
+        <?php elseif (($_GET['msg'] ?? '') === 'rejected_ok'): ?>
+            <div style="background:#d4edda; color:#155724; border:1px solid #c3e6cb; padding:10px 14px; border-radius:4px; margin-bottom:16px; font-size:0.92rem;">
+                Visit request rejected and visitor notified by email.
+            </div>
+        <?php elseif (($_GET['msg'] ?? '') === 'rejected_mail_fail'): ?>
+            <div style="background:#fff3cd; color:#856404; border:1px solid #ffeeba; padding:10px 14px; border-radius:4px; margin-bottom:16px; font-size:0.92rem;">
+                Visit request rejected, but the notification email could not be sent.
             </div>
         <?php endif; ?>
 
@@ -292,12 +313,14 @@ $counts = array_column($stmt->fetchAll(), 'total', 'status'); // e.g. ['pending'
                             <td>
                                 <?php if ($view_status === 'pending'): ?>
                                     <form action="update_status.php" method="POST" style="display:inline">
+                                        <?= csrf_field() ?>
                                         <input type="hidden" name="request_id" value="<?= (int) $r['request_id'] ?>">
                                         <button name="action" value="approve" class="btn-approve">Approve</button>
                                         <button name="action" value="reject" class="btn-reject"
                                             onclick="return confirm('Reject this request?')">Reject</button>
                                     </form>
                                     <form action="delete_request.php" method="POST" style="display:inline">
+                                        <?= csrf_field() ?>
                                         <input type="hidden" name="request_id" value="<?= (int) $r['request_id'] ?>">
                                         <button type="submit" class="btn-delete"
                                             onclick="return confirm('Permanently delete this request?')">Delete</button>

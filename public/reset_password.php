@@ -45,7 +45,9 @@ if (!$token_invalid && $host && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $password = $_POST['password'] ?? ''; // Do NOT trim passwords
     $confirm_password = $_POST['confirm_password'] ?? '';
 
-    if (empty($password) || empty($confirm_password)) {
+    if (!verify_csrf_token()) {
+        $error_message = 'Invalid or expired security token. Please refresh the page and try again.';
+    } elseif (empty($password) || empty($confirm_password)) {
         $error_message = 'Please fill in both password fields.';
     } elseif (strlen($password) < 6) {
         $error_message = 'Password must be at least 6 characters long.';
@@ -204,6 +206,7 @@ if (!$token_invalid && $host && $_SERVER['REQUEST_METHOD'] === 'POST') {
             <?php endif; ?>
 
             <form action="reset_password.php" method="POST">
+                <?= csrf_field() ?>
                 <!-- Pass the token safely inside the POST form so we re-verify it on submit -->
                 <input type="hidden" name="token" value="<?= htmlspecialchars($token) ?>">
 
