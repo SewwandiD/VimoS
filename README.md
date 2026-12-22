@@ -54,7 +54,7 @@
    ```powershell
    C:\xampp\php\php.exe C:\xampp\htdocs\Vimos\tests\console_test.php
    ```
-   Verifies database tables, password hashing, regexes, back-date/availability/blocked-date rules, transactional rollback integrity, IDOR/audit locks, QR state transitions, auth redirects, and CSRF token verification (`13 / 13` tests).
+   Verifies database tables, password hashing, regexes, back-date/availability/blocked-date rules, duplicate & cross-host double-booking conflict checks, transactional rollback integrity, IDOR/audit locks, QR state transitions, auth redirects, and CSRF token verification (`14 / 14` tests).
 
 2. **Postman Security & Functional Suite (`tests/VimoS_Postman_Collection.json`):**
    - Import `tests/VimoS_Postman_Collection.json` into Postman Runner (targeting `http://localhost/Vimos/public/`) and run the collection to verify CSRF checks, session barriers, RBAC, IDOR guards, and invalid QR rejection.

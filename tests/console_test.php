@@ -317,6 +317,70 @@ run_test('CT-13', 'CSRF Token Rendering & Tampered POST Rejection', function () 
     return 'Verified 64-char CSRF token rendering on request.php & login.php, and blocked tampered POST.';
 }, $results);
 
+// CT-14: Duplicate & Cross-Host Double-Booking Guard by Visitor NIC
+run_test('CT-14', 'Duplicate & Double-Booking Guard (Same Host/Day & <30 Min Overlap)', function () use ($pdo) {
+    $hosts = $pdo->query("SELECT host_id FROM hosts WHERE role = 'host' ORDER BY host_id ASC LIMIT 2")->fetchAll(PDO::FETCH_COLUMN);
+    assert_true(count($hosts) >= 2, 'Need at least 2 regular hosts to test cross-host double-booking.');
+    $host1 = (int) $hosts[0];
+    $host2 = (int) $hosts[1];
+
+    $testDate = date('Y-m-d', strtotime('+10 days'));
+    $slot1 = $testDate . ' 10:00:00';
+    $slotSameHostOtherHour = $testDate . ' 11:00:00';
+    $slotOtherHostNear = $testDate . ' 10:15:00';
+    $slotOtherHostSafe = $testDate . ' 14:00:00';
+
+    $conflictSql = "
+        SELECT host_id, expected_visit_at
+        FROM visit_requests
+        WHERE visitor_id = ?
+          AND status IN ('pending', 'approved', 'checked_in')
+          AND (
+              (host_id = ? AND DATE(expected_visit_at) = ?)
+              OR ABS(TIMESTAMPDIFF(MINUTE, expected_visit_at, ?)) < 30
+          )
+        LIMIT 1
+    ";
+
+    $pdo->beginTransaction();
+    try {
+        $vStmt = $pdo->prepare("INSERT INTO visitors (name, nic, phone, email) VALUES ('Dup Guard Visitor', '888888888V', '0778888888', 'dup@example.com')");
+        $vStmt->execute();
+        $vid = (int) $pdo->lastInsertId();
+
+        $rStmt = $pdo->prepare("INSERT INTO visit_requests (visitor_id, host_id, purpose, expected_visit_at, status) VALUES (?, ?, 'Business Meeting', ?, 'pending')");
+        $rStmt->execute([$vid, $host1, $slot1]);
+        $rid = (int) $pdo->lastInsertId();
+
+        $chk = $pdo->prepare($conflictSql);
+
+        // 1. Same host on same date must be blocked
+        $chk->execute([$vid, $host1, $testDate, $slotSameHostOtherHour]);
+        assert_true((bool) $chk->fetch(), 'Same-host same-day duplicate booking was not detected!');
+
+        // 2. Different host within 30 mins (10:15 vs 10:00) must be blocked
+        $chk->execute([$vid, $host2, $testDate, $slotOtherHostNear]);
+        assert_true((bool) $chk->fetch(), 'Cross-host overlapping booking (<30 mins) was not detected!');
+
+        // 3. Different host 4 hours later (14:00) must be allowed
+        $chk->execute([$vid, $host2, $testDate, $slotOtherHostSafe]);
+        assert_true(!$chk->fetch(), 'Valid non-overlapping booking with another host was wrongly blocked!');
+
+        // 4. Rejected request must NOT block re-booking same host/date
+        $pdo->prepare("UPDATE visit_requests SET status = 'rejected' WHERE request_id = ?")->execute([$rid]);
+        $chk->execute([$vid, $host1, $testDate, $slot1]);
+        assert_true(!$chk->fetch(), 'Rejected request wrongly blocked re-booking!');
+
+        $pdo->rollBack();
+        return 'Blocked same-host/same-day & <30-min overlap; allowed distinct valid slot & re-book after rejection.';
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+}, $results);
+
 $passed = count(array_filter($results, fn($r) => $r['status'] === 'PASS'));
 $total = count($results);
 
