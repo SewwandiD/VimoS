@@ -1,4 +1,0 @@
-$kind: collection
-description: Automated Postman test cases covering public form validation, CSRF protection, session auth, Admin RBAC, IDOR checks, and QR scan validation.
-variables:
-  csrf_token: ""
