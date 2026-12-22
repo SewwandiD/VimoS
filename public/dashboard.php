@@ -3,9 +3,10 @@
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../includes/auth.php';
 
-// Only logged-in hosts may see this page
+// Both hosts and Admin may view this page (role-based scoping below)
 require_login();
 
+$is_admin = is_admin();
 $host_id = (int) $_SESSION['host_id'];
 
 // Read which summary card was clicked (?view=pending|approved|checked_in|checked_out)
@@ -20,33 +21,64 @@ if (!array_key_exists($view_status, $allowed_views)) {
     $view_status = 'pending';
 }
 
-// Fetch ONLY this host's requests matching the clicked summary card
-$stmt = $pdo->prepare("
-    SELECT vr.request_id, v.name, v.nic, v.email, vr.purpose,
-           vr.expected_visit_at, vr.checked_in_at, vr.checked_out_at, vr.status
-    FROM visit_requests vr
-    JOIN visitors v ON v.visitor_id = vr.visitor_id
-    WHERE vr.host_id = ? AND vr.status = ?
-    ORDER BY vr.expected_visit_at DESC
-");
-$stmt->execute([$host_id, $view_status]);
-$panel_requests = $stmt->fetchAll();
+if ($is_admin) {
+    // Admin sees organization-wide summary cards and requests across all hosts
+    $stmt = $pdo->prepare("
+        SELECT vr.request_id, v.name, v.nic, v.email, h.name AS host_name, vr.purpose,
+               vr.expected_visit_at, vr.checked_in_at, vr.checked_out_at, vr.status
+        FROM visit_requests vr
+        JOIN visitors v ON v.visitor_id = vr.visitor_id
+        JOIN hosts h ON h.host_id = vr.host_id
+        WHERE vr.status = ?
+        ORDER BY vr.expected_visit_at DESC
+    ");
+    $stmt->execute([$view_status]);
+    $panel_requests = $stmt->fetchAll();
 
-// Fetch ONLY visitors who are physically on premises right now for this host
-$checkedInStmt = $pdo->prepare("
-    SELECT vr.request_id, v.name, v.nic, v.phone, vr.purpose, vr.checked_in_at
-    FROM visit_requests vr
-    JOIN visitors v ON v.visitor_id = vr.visitor_id
-    WHERE vr.host_id = ? AND vr.status = 'checked_in'
-    ORDER BY vr.checked_in_at DESC
-");
-$checkedInStmt->execute([$host_id]);
-$checked_in_visitors = $checkedInStmt->fetchAll();
+    $checkedInStmt = $pdo->query("
+        SELECT vr.request_id, v.name, v.nic, v.phone, h.name AS host_name, vr.purpose, vr.checked_in_at
+        FROM visit_requests vr
+        JOIN visitors v ON v.visitor_id = vr.visitor_id
+        JOIN hosts h ON h.host_id = vr.host_id
+        WHERE vr.status = 'checked_in'
+        ORDER BY vr.checked_in_at DESC
+    ");
+    $checked_in_visitors = $checkedInStmt->fetchAll();
 
-// Count this host's requests per status for the summary cards
-$stmt = $pdo->prepare("SELECT status, COUNT(*) AS total FROM visit_requests WHERE host_id = ? GROUP BY status");
-$stmt->execute([$host_id]);
-$counts = array_column($stmt->fetchAll(), 'total', 'status'); // e.g. ['pending' => 2, 'approved' => 1]
+    $counts = array_column(
+        $pdo->query("SELECT status, COUNT(*) AS total FROM visit_requests GROUP BY status")->fetchAll(),
+        'total',
+        'status'
+    );
+} else {
+    // Fetch ONLY this host's requests matching the clicked summary card
+    $stmt = $pdo->prepare("
+        SELECT vr.request_id, v.name, v.nic, v.email, vr.purpose,
+               vr.expected_visit_at, vr.checked_in_at, vr.checked_out_at, vr.status
+        FROM visit_requests vr
+        JOIN visitors v ON v.visitor_id = vr.visitor_id
+        WHERE vr.host_id = ? AND vr.status = ?
+        ORDER BY vr.expected_visit_at DESC
+    ");
+    $stmt->execute([$host_id, $view_status]);
+    $panel_requests = $stmt->fetchAll();
+
+    // Fetch ONLY visitors who are physically on premises right now for this host
+    $checkedInStmt = $pdo->prepare("
+        SELECT vr.request_id, v.name, v.nic, v.phone, vr.purpose, vr.checked_in_at
+        FROM visit_requests vr
+        JOIN visitors v ON v.visitor_id = vr.visitor_id
+        WHERE vr.host_id = ? AND vr.status = 'checked_in'
+        ORDER BY vr.checked_in_at DESC
+    ");
+    $checkedInStmt->execute([$host_id]);
+    $checked_in_visitors = $checkedInStmt->fetchAll();
+
+    // Count this host's requests per status for the summary cards
+    $stmt = $pdo->prepare("SELECT status, COUNT(*) AS total FROM visit_requests WHERE host_id = ? GROUP BY status");
+    $stmt->execute([$host_id]);
+    $counts = array_column($stmt->fetchAll(), 'total', 'status'); // e.g. ['pending' => 2, 'approved' => 1]
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -276,6 +308,9 @@ $counts = array_column($stmt->fetchAll(), 'total', 'status'); // e.g. ['pending'
                     <tr>
                         <th>Visitor</th>
                         <th>NIC</th>
+                        <?php if ($is_admin): ?>
+                            <th>Host</th>
+                        <?php endif; ?>
                         <th>Purpose</th>
                         <th>Expected</th>
                         <?php if ($view_status === 'checked_in' || $view_status === 'checked_out'): ?>
@@ -294,6 +329,11 @@ $counts = array_column($stmt->fetchAll(), 'total', 'status'); // e.g. ['pending'
                             <td>
                                 <?= htmlspecialchars($r['nic']) ?>
                             </td>
+                            <?php if ($is_admin): ?>
+                                <td>
+                                    <?= htmlspecialchars($r['host_name']) ?>
+                                </td>
+                            <?php endif; ?>
                             <td>
                                 <?= htmlspecialchars($r['purpose']) ?>
                             </td>
@@ -311,7 +351,7 @@ $counts = array_column($stmt->fetchAll(), 'total', 'status'); // e.g. ['pending'
                                 </td>
                             <?php endif; ?>
                             <td>
-                                <?php if ($view_status === 'pending'): ?>
+                                <?php if ($view_status === 'pending' && !$is_admin): ?>
                                     <form action="update_status.php" method="POST" style="display:inline">
                                         <?= csrf_field() ?>
                                         <input type="hidden" name="request_id" value="<?= (int) $r['request_id'] ?>">
@@ -325,6 +365,8 @@ $counts = array_column($stmt->fetchAll(), 'total', 'status'); // e.g. ['pending'
                                         <button type="submit" class="btn-delete"
                                             onclick="return confirm('Permanently delete this request?')">Delete</button>
                                     </form>
+                                <?php elseif ($view_status === 'pending' && $is_admin): ?>
+                                    <span class="locked">Host review only</span>
                                 <?php else: ?>
                                     <span class="locked">Audit trail (locked)</span>
                                 <?php endif; ?>
@@ -347,6 +389,9 @@ $counts = array_column($stmt->fetchAll(), 'total', 'status'); // e.g. ['pending'
                     <tr>
                         <th>Visitor</th>
                         <th>NIC</th>
+                        <?php if ($is_admin): ?>
+                            <th>Host</th>
+                        <?php endif; ?>
                         <th>Phone</th>
                         <th>Purpose</th>
                         <th>Checked In At</th>
@@ -359,6 +404,11 @@ $counts = array_column($stmt->fetchAll(), 'total', 'status'); // e.g. ['pending'
                             <td>
                                 <?= htmlspecialchars($ci['nic']) ?>
                             </td>
+                            <?php if ($is_admin): ?>
+                                <td>
+                                    <?= htmlspecialchars($ci['host_name']) ?>
+                                </td>
+                            <?php endif; ?>
                             <td>
                                 <?= htmlspecialchars($ci['phone'] ?? '—') ?>
                             </td>
