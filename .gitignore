@@ -1,5 +1,6 @@
 # Database credentials - NEVER commit this
 config/db.php
+Config/db.php
 
 # XAMPP / Windows system files
 Thumbs.db

@@ -75,8 +75,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 );
 
                 if (!$mailResult['ok']) {
-                    // Show SMTP error cleanly during local setup so we can fix config/db.php if needed
-                    $error_message = 'Could not send reset email. Check your SMTP settings in config/db.php (' . $mailResult['error'] . ')';
+                    // Log technical mail error internally instead of exposing config paths or SMTP details to the UI
+                    error_log('VimoS Reset Mail Error: ' . $mailResult['error']);
+                    $error_message = 'Could not send reset email right now. Please try again later or contact the administrator.';
                 } else {
                     $success_message = $generic_success;
                 }

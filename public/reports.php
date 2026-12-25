@@ -44,23 +44,27 @@ if ($is_admin) {
     $host_list = $pdo->query("SELECT host_id, name FROM hosts WHERE role = 'host' ORDER BY name ASC")->fetchAll();
 }
 
-// 2. Build parameterized WHERE clause covering the chosen time period (inclusive 00:00:00 to 23:59:59)
+// 2. Build parameterized WHERE clauses covering the chosen time period (inclusive 00:00:00 to 23:59:59)
 $rows = [];
 $status_counts = [];
 $purpose_counts = [];
+$total_visits = 0;
 
 if ($from_date <= $to_date) {
-    $where_sql = " WHERE vr.expected_visit_at >= ? AND vr.expected_visit_at <= ? ";
-    $params = [$from_date . ' 00:00:00', $to_date . ' 23:59:59'];
+    $base_where_sql = " WHERE vr.expected_visit_at >= ? AND vr.expected_visit_at <= ? ";
+    $base_params = [$from_date . ' 00:00:00', $to_date . ' 23:59:59'];
 
     // Role-based scoping: regular hosts are strictly locked to their own host_id (stops IDOR)
     if (!$is_admin) {
-        $where_sql .= " AND vr.host_id = ? ";
-        $params[] = $session_host_id;
+        $base_where_sql .= " AND vr.host_id = ? ";
+        $base_params[] = $session_host_id;
     } elseif ($host_filter > 0) {
-        $where_sql .= " AND vr.host_id = ? ";
-        $params[] = $host_filter;
+        $base_where_sql .= " AND vr.host_id = ? ";
+        $base_params[] = $host_filter;
     }
+
+    $where_sql = $base_where_sql;
+    $params = $base_params;
 
     if ($status_filter !== '') {
         $where_sql .= " AND vr.status = ? ";
@@ -81,15 +85,16 @@ if ($from_date <= $to_date) {
     $detailStmt->execute($params);
     $rows = $detailStmt->fetchAll();
 
-    // Summary 1: Counts grouped by status
+    // Summary 1: Counts grouped by status across the full period/host selection (cards stay clickable)
     $statusStmt = $pdo->prepare("
         SELECT vr.status, COUNT(*) AS total
         FROM visit_requests vr
-        {$where_sql}
+        {$base_where_sql}
         GROUP BY vr.status
     ");
-    $statusStmt->execute($params);
+    $statusStmt->execute($base_params);
     $status_counts = array_column($statusStmt->fetchAll(), 'total', 'status');
+    $total_visits = (int) array_sum($status_counts);
 
     // Summary 2: Counts grouped by predefined visit reason / purpose
     $purposeStmt = $pdo->prepare("
@@ -146,7 +151,7 @@ if (($_GET['export'] ?? '') === 'csv' && $from_date <= $to_date) {
     exit;
 }
 
-// Helper function to build clean CSV download URL keeping current filters
+// Helper function to build clean CSV & card filter URLs keeping current period/host filters
 $csv_query = http_build_query([
     'from_date' => $from_date,
     'to_date' => $to_date,
@@ -154,6 +159,27 @@ $csv_query = http_build_query([
     'host_id' => $is_admin ? $host_filter : '',
     'export' => 'csv',
 ]);
+
+$build_card_url = static function (string $target_status) use ($from_date, $to_date, $is_admin, $host_filter): string {
+    $query = [
+        'from_date' => $from_date,
+        'to_date' => $to_date,
+        'status' => $target_status,
+    ];
+    if ($is_admin && $host_filter > 0) {
+        $query['host_id'] = $host_filter;
+    }
+    return 'reports.php?' . http_build_query($query);
+};
+
+$summary_cards = [
+    ['status' => '',            'count' => $total_visits,                                'label' => 'Total Visits'],
+    ['status' => 'checked_out', 'count' => (int) ($status_counts['checked_out'] ?? 0),   'label' => 'Completed (Checked Out)'],
+    ['status' => 'checked_in',  'count' => (int) ($status_counts['checked_in'] ?? 0),    'label' => 'Currently Checked In'],
+    ['status' => 'approved',    'count' => (int) ($status_counts['approved'] ?? 0),      'label' => 'Approved'],
+    ['status' => 'pending',     'count' => (int) ($status_counts['pending'] ?? 0),       'label' => 'Pending'],
+    ['status' => 'rejected',    'count' => (int) ($status_counts['rejected'] ?? 0),      'label' => 'Rejected'],
+];
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -281,10 +307,25 @@ $csv_query = http_build_query([
         }
 
         .stat {
+            display: block;
+            text-decoration: none;
             background: #f8f9fa;
             padding: 14px;
             border-radius: 6px;
             border-left: 4px solid #0066cc;
+            transition: transform 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+            cursor: pointer;
+        }
+
+        .stat:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0, 102, 204, 0.18);
+        }
+
+        .stat.active {
+            background: #eef6ff;
+            border: 2px solid #0066cc;
+            border-left: 6px solid #0066cc;
         }
 
         .stat .num {
@@ -415,7 +456,7 @@ $csv_query = http_build_query([
 
                 <div class="form-group">
                     <label for="status">Status</label>
-                    <select id="status" name="status">
+                    <select id="status" name="status" onchange="this.form.submit()">
                         <option value="">All Statuses</option>
                         <?php foreach ($allowed_statuses as $st): ?>
                             <option value="<?= $st ?>" <?= $status_filter === $st ? 'selected' : '' ?>>
@@ -428,7 +469,7 @@ $csv_query = http_build_query([
                 <?php if ($is_admin): ?>
                     <div class="form-group">
                         <label for="host_id">Host (Admin Filter)</label>
-                        <select id="host_id" name="host_id">
+                        <select id="host_id" name="host_id" onchange="this.form.submit()">
                             <option value="0">All Hosts</option>
                             <?php foreach ($host_list as $hl): ?>
                                 <option value="<?= (int) $hl['host_id'] ?>" <?= $host_filter === (int) $hl['host_id'] ? 'selected' : '' ?>>
@@ -459,30 +500,13 @@ $csv_query = http_build_query([
             </div>
 
             <div class="stats">
-                <div class="stat">
-                    <div class="num"><?= count($rows) ?></div>
-                    <div class="label">Total Visits</div>
-                </div>
-                <div class="stat">
-                    <div class="num"><?= (int) ($status_counts['checked_out'] ?? 0) ?></div>
-                    <div class="label">Completed (Checked Out)</div>
-                </div>
-                <div class="stat">
-                    <div class="num"><?= (int) ($status_counts['checked_in'] ?? 0) ?></div>
-                    <div class="label">Currently Checked In</div>
-                </div>
-                <div class="stat">
-                    <div class="num"><?= (int) ($status_counts['approved'] ?? 0) ?></div>
-                    <div class="label">Approved (Upcoming)</div>
-                </div>
-                <div class="stat">
-                    <div class="num"><?= (int) ($status_counts['pending'] ?? 0) ?></div>
-                    <div class="label">Pending</div>
-                </div>
-                <div class="stat">
-                    <div class="num"><?= (int) ($status_counts['rejected'] ?? 0) ?></div>
-                    <div class="label">Rejected</div>
-                </div>
+                <?php foreach ($summary_cards as $card): ?>
+                    <a href="<?= htmlspecialchars($build_card_url($card['status'])) ?>"
+                        class="stat <?= $status_filter === $card['status'] ? 'active' : '' ?>">
+                        <div class="num"><?= $card['count'] ?></div>
+                        <div class="label"><?= htmlspecialchars($card['label']) ?></div>
+                    </a>
+                <?php endforeach; ?>
             </div>
 
             <?php if (!empty($purpose_counts)): ?>
@@ -501,7 +525,8 @@ $csv_query = http_build_query([
                 </table>
             <?php endif; ?>
 
-            <h3 style="font-size: 1rem; margin-bottom: 10px;">Detailed Visit Records (<?= count($rows) ?>)</h3>
+            <?php $status_heading = $status_filter !== '' ? ' — ' . ucfirst(str_replace('_', ' ', $status_filter)) : ''; ?>
+            <h3 id="records-grid" style="font-size: 1rem; margin-bottom: 10px;">Detailed Visit Records<?= htmlspecialchars($status_heading) ?> (<?= count($rows) ?>)</h3>
 
             <?php if (empty($rows)): ?>
                 <p style="color: #888; font-style: italic;">No visit records found for the selected time period.</p>
